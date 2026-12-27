@@ -41,15 +41,24 @@ final class Effects {
             ByteBuffer memory=MemoryUtil.memAlloc(data.length);
             try {
                 memory.put(data).flip();
-                IntBuffer channels=stack.mallocInt(1), rate=stack.mallocInt(1);
-                ShortBuffer decoded=STBVorbis.stb_vorbis_decode_memory(memory,channels,rate);
-                if(decoded==null) return null;
+                long decoder=STBVorbis.stb_vorbis_open_memory(memory,stack.mallocInt(1),null);
+                if(decoder==0) return null;
                 try {
-                    if(channels.get(0)<1 || channels.get(0)>2) return null;
-                    short[] samples=new short[decoded.remaining()];
-                    decoded.get(samples);
-                    return new Mixer.Clip(samples,rate.get(0),channels.get(0));
-                } finally { org.lwjgl.system.libc.LibCStdlib.free(decoded); }
+                    var info=org.lwjgl.stb.STBVorbisInfo.malloc(stack);
+                    STBVorbis.stb_vorbis_get_info(decoder,info);
+                    int channels=info.channels(), rate=info.sample_rate();
+                    if(channels<1 || channels>2 || rate<8000 || rate>192000) return null;
+                    int count=STBVorbis.stb_vorbis_stream_length_in_samples(decoder);
+                    if(count<=0 || count>rate*60) return null;
+                    ShortBuffer decoded=MemoryUtil.memAllocShort(count*channels);
+                    try {
+                        int frames=STBVorbis.stb_vorbis_get_samples_short_interleaved(decoder,channels,decoded);
+                        if(frames<=0) return null;
+                        short[] samples=new short[frames*channels];
+                        decoded.get(samples);
+                        return new Mixer.Clip(samples,rate,channels);
+                    } finally { MemoryUtil.memFree(decoded); }
+                } finally { STBVorbis.stb_vorbis_close(decoder); }
             } finally { MemoryUtil.memFree(memory); }
         } catch(Exception e) { McCam.LOG.debug("Skipped sound {}",path,e); return null; }
     }
