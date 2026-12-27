@@ -152,7 +152,7 @@ final class Scene {
     private long readOld(DataInputStream in) throws IOException {
         legacy = true;
         int end=check(in.readInt(),0,1800000);
-        time=in.readInt(); weather=in.readInt(); fog=in.readBoolean();
+        time=check(in.readInt(),0,3); weather=check(in.readInt(),0,2); fog=in.readBoolean();
         for (int i=1;i<64;i++) palette.add("legacy:" + i);
         for (int pass=0;pass<2;pass++) {
             int count=check(in.readInt(),0,12288);

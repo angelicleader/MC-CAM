@@ -270,6 +270,35 @@ final class Viewport {
         }
     }
 
+    /** Project a soft contact shadow only onto nearby terrain visible in the depth buffer. */
+    private void shadow(Actor a,Point center) {
+        double foot=a.y()-(a.crouch()?1.27:1.62);
+        int bx=(int)Math.floor(a.x()), bz=(int)Math.floor(a.z());
+        double ground=Math.floor(foot+.04);
+        int material=0;
+        for(int d=0;d<3;d++,ground--) {
+            material=block(bx,(int)ground-1,bz);
+            if(material!=0) break;
+        }
+        if(material==0 || models.items[material].water() || foot-ground>1.8) return;
+        Point q=project(a.x(),ground,a.z());
+        if(q==null || center.distance()>64) return;
+        int span=(int)Math.ceil(.72*focal/Math.max(.15,q.distance()-.65));
+        double strength=.39*Math.clamp(1-(foot-ground)*.52,0,1);
+        for(int j=Math.max(0,q.y()-span);j<=Math.min(h-1,q.y()+span);j++) {
+            double up=(h*.5-j-.5)/focal,front=cp+up*sp;
+            for(int i=Math.max(0,q.x()-span);i<=Math.min(w-1,q.x()+span);i++) {
+                int index=j*w+i;
+                double d=depth[index];
+                if(Math.abs(y+(-sp+up*cp)*d-ground)>.045) continue;
+                double right=(i+.5-w*.5)/focal;
+                double u=x+(-sy*front-right*cy)*d-a.x(),v=z+(cy*front-right*sy)*d-a.z();
+                double falloff=1-(u*u+v*v)/.28;
+                if(falloff>0) pixels[index]=shade(pixels[index],1-strength*falloff*falloff);
+            }
+        }
+    }
+
     private void drawActor(Actor a,long ms) {
         Point center=project(a.x(),a.y()-.65,a.z());
         if(center==null || center.distance()>FAR) return;
@@ -279,6 +308,7 @@ final class Viewport {
         boolean marked=project.silhouettes.contains(a.name());
         var next=scene.actors(ms+90).stream().filter(p->p.name().equals(a.name())).findFirst().orElse(a);
         double stride=Math.min(.76,Math.hypot(next.x()-a.x(),next.z()-a.z())*2)*Math.sin(ms*.012);
+        shadow(a,center);
         var body=new Avatar(a,skin,stride,marked);
         for(int j=Math.max(0,center.y()-r);j<Math.min(h,center.y()+r);j++) {
             double up=(h*.5-j-.5)/focal,front=cp+up*sp;

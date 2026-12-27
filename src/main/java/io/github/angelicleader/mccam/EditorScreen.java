@@ -79,7 +79,7 @@ final class EditorScreen extends Panel {
         button(4+unit2*2,bottom,unit2-1,17,"+ 5 с",()->seek(ms+5000));
         camera=action(4+unit2*3,bottom,unit2-1,mode(),this::switchMode);
         hint(action(4+unit2*4,bottom,unit2-1,full?"Панель":"Кадр",()->full=!full),"Скрыть / показать боковую панель · H");
-        hint(action(4+unit2*5,bottom,unit2-1,"Проект",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
+        hint(action(4+unit2*5,bottom,unit2-1,unit2>=63?"Сохранить":"Сохр.",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
         button(4+unit2*6,bottom,width-8-unit2*6,17,"Назад",this::onClose);
         if(full) return;
         switch(tab) {
@@ -233,7 +233,7 @@ final class EditorScreen extends Panel {
     boolean exportFinished() {return !exporting();}
 
     @Override boolean key(int code,boolean press) {
-        if(field!=null && field.isFocused()) return false;
+        if(field!=null && field.isFocused()) {held.clear();return false;}
         if(press) {
             switch(code) {
                 case KEY_H -> {full=!full;rebuildWidgets();return true;}
@@ -311,7 +311,7 @@ final class EditorScreen extends Panel {
             if(audio!=null) audio.sync(ms);
             if(ms==scene.duration) toggle();
         }
-        if(!held.isEmpty()) {
+        if(!held.isEmpty() && (field==null || !field.isFocused())) {
             double d=delta*.009;
             view.move((down(KEY_W)-down(KEY_S))*d,(down(KEY_D)-down(KEY_A))*d,
                     (down(KEY_SPACE)-down(KEY_LSHIFT))*d,(down(KEY_RIGHT)-down(KEY_LEFT))*d*12,
@@ -357,6 +357,15 @@ final class EditorScreen extends Panel {
         for(Key k:p.keys) fill(at(k.ms())-1,height-37,3,4,0xffb49bff);
         for(Pin pin:p.pins) fill(at(pin.ms())-1,height-36,3,9,0xffffb54d);
         fill(at(ms)-1,height-38,3,13,PAPER);
+        if(my>=height-39 && my<=height-24 && mx>=8 && mx<=width-8) {
+            String label=stamp((long)((mx-8.)/(width-16)*scene.duration));
+            for(Pin pin:p.pins) if(Math.abs(mx-at(pin.ms()))<=3) {
+                label=pin.label()+"  /  "+stamp(pin.ms()); break;
+            }
+            int span=font.width(label)+12, x=Math.clamp(mx-span/2,1,Math.max(1,width-span-1));
+            fill(x,height-57,span,17,0xff081317);
+            text(label,x+6,height-52,ACCENT);
+        }
     }
     private void tag(Viewport.Point point,String name,int color) {
         if(point==null || point.x()<0 || point.x()>=view.w || point.y()<0 || point.y()>=view.h)return;
