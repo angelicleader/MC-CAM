@@ -12,12 +12,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class WeatherMixin {
     @Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
     private void mccamRain(float partialTick, CallbackInfoReturnable<Float> cir) {
-        if ((Object) this instanceof ClientLevel && McCam.weather() != 0)
-            cir.setReturnValue(McCam.weather() == 1 ? 0f : 1f);
+        if ((Object) this instanceof ClientLevel) {
+            float rain = McCam.rainLevel();
+            if (rain >= 0f) cir.setReturnValue(rain);
+        }
     }
 
     @Inject(method = "getThunderLevel", at = @At("HEAD"), cancellable = true)
     private void mccamThunder(float partialTick, CallbackInfoReturnable<Float> cir) {
-        if ((Object) this instanceof ClientLevel && McCam.weather() != 0) cir.setReturnValue(0f);
+        if ((Object) this instanceof ClientLevel) {
+            float thunder = McCam.thunderLevel();
+            if (thunder >= 0f) cir.setReturnValue(thunder);
+        }
     }
 }

@@ -2,6 +2,16 @@
   "required": true,
   "package": "io.github.angelicleader.mccam.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["FogAccess", "TimeMixin", "WeatherMixin", "SpriteAccess", "ChunkMixin", "FrameMixin"],
+  "client": [
+    "FogAccess",
+    "TimeMixin",
+    "WeatherMixin",
+    "ChunkMixin",
+    "ChunkCacheMixin",
+    "PacketListenerAccess",
+    "PlayerInfoAccess",
+    "FovMixin",
+    "FrameMixin"
+  ],
   "injectors": { "defaultRequire": 1 }
 }

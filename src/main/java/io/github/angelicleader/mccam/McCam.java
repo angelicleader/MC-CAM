@@ -1,13 +1,19 @@
 package io.github.angelicleader.mccam;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.concurrent.CompletableFuture;
@@ -15,11 +21,15 @@ import java.util.concurrent.CompletableFuture;
 public final class McCam implements ClientModInitializer {
     static final Logger LOG = LoggerFactory.getLogger("MC-CAM");
     private static volatile Recording recording;
+    private static volatile ReplayExporter exporter;
     private static CompletableFuture<String> saving;
 
     static boolean active() { return recording != null; }
-    public static int weather() { return active() ? Settings.Option.WEATHER.value : 0; }
+    static void setExporter(ReplayExporter value) { exporter = value; }
+
     public static long time() {
+        long replayTime = ReplaySession.overrideTime();
+        if (replayTime >= 0) return replayTime;
         if (!active()) return -1;
         return switch (Settings.Option.TIME.value) {
             case 1 -> 6000L;
@@ -29,26 +39,65 @@ public final class McCam implements ClientModInitializer {
         };
     }
 
+    public static float rainLevel() {
+        float replayRain = ReplaySession.overrideRain();
+        if (replayRain >= 0f) return replayRain;
+        if (!active() || Settings.Option.WEATHER.value == 0) return -1f;
+        return Settings.Option.WEATHER.value == 1 ? 0f : 1f;
+    }
+
+    public static float thunderLevel() {
+        float replayThunder = ReplaySession.overrideThunder();
+        if (replayThunder >= 0f) return replayThunder;
+        if (!active() || Settings.Option.WEATHER.value == 0) return -1f;
+        return 0f;
+    }
+
+    public static void beforeFrame() {
+        ReplayExporter ex = exporter;
+        if (ex != null) ex.beforeFrame();
+        ReplaySession rs = ReplaySession.current();
+        if (rs != null) rs.beforeFrame();
+    }
+
     public static void captureFrame() {
-        Recording r=recording;
-        if(r!=null) r.capture();
+        ReplayExporter ex = exporter;
+        if (ex != null) {
+            ex.afterFrame();
+            return;
+        }
+        Recording r = recording;
+        if (r != null) r.capture();
     }
-    public static void changed(net.minecraft.world.level.chunk.LevelChunk chunk, net.minecraft.core.BlockPos pos,
-                               net.minecraft.world.level.block.state.BlockState state) {
-        Recording r=recording;
-        if(r!=null) r.block(chunk,pos,state);
+
+    public static void chunkLoaded(ClientLevel level, int cx, int cz) {
+        Recording r = recording;
+        if (r != null) r.chunkLoaded(level, cx, cz);
     }
+
+    public static void changed(LevelChunk chunk, BlockPos pos, BlockState before, BlockState after) {
+        Recording r = recording;
+        if (r != null) r.block(chunk, pos, before, after);
+    }
+
     @Override public void onInitializeClient() {
-        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound,event,range) -> {
-            Recording r=recording;
-            if(r!=null) r.sound(sound);
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound, event, range) -> {
+            Recording r = recording;
+            if (r != null) r.sound(sound);
         }));
+        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+            Recording r = recording;
+            if (r != null) r.chunkLoaded(level, Platform.chunkX(chunk.getPos()), Platform.chunkZ(chunk.getPos()));
+        });
+        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            Recording r = recording;
+            if (r != null) r.chunkUnloading(level, chunk);
+        });
         try { Settings.load(); }
         catch (Exception ex) { LOG.warn("Cannot read MC-CAM settings", ex); }
         var shortcut = Platform.register();
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
-            if (mc.player == null || Platform.screen(mc) != null) return;
-            // P is also vanilla's social menu. Keep the user's bindings intact.
+            if (ReplaySession.active() || mc.player == null || Platform.screen(mc) != null) return;
             boolean open = shortcut.consumeClick();
             while (shortcut.consumeClick()) open = true;
             var social = mc.options.keySocialInteractions;
@@ -56,14 +105,25 @@ public final class McCam implements ClientModInitializer {
             if (open) Platform.open(mc, new OptionsScreen());
         });
         ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
-            if (screen instanceof PauseScreen pause && pause.showsPauseMenu() && mc.player != null) {
-                String label = active() ? "Остановить запись" : saving != null ? "Сохранение…" : "Начать запись";
-                var button = Button.builder(Component.literal(label), b -> {
+            if (screen instanceof TitleScreen title) {
+                var replays = Button.builder(Component.literal("Повторы"), b ->
+                        Platform.open(mc, new LibraryScreen(title)))
+                        .bounds(width - 88, 6, 82, 20).build();
+                Platform.add(screen, replays);
+            } else if (screen instanceof PauseScreen pause && pause.showsPauseMenu() && mc.player != null && !ReplaySession.active()) {
+                String label = active() ? "● Стоп запись" : saving != null ? "Сохранение…" : "Начать запись";
+                var recBtn = Button.builder(Component.literal(label), b -> {
                     toggle(mc);
                     Platform.open(mc, null);
                 }).bounds(width - 131, 6, 125, 20).build();
-                button.active = saving == null;
-                Platform.add(screen, button);
+                recBtn.active = saving == null;
+                Platform.add(screen, recBtn);
+                if (!active()) {
+                    var repBtn = Button.builder(Component.literal("Повторы"), b ->
+                            Platform.open(mc, new LibraryScreen(pause)))
+                            .bounds(width - 131, 29, 125, 20).build();
+                    Platform.add(screen, repBtn);
+                }
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -84,13 +144,15 @@ public final class McCam implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
             if (active()) stop();
             if (saving != null) saving.join();
+            ReplaySession rs = ReplaySession.current();
+            if (rs != null) rs.close();
         });
         LOG.info("MC-CAM initialized");
     }
 
     static void toggle(Minecraft mc) {
         if (active()) { stop(); return; }
-        if (saving != null || mc.player == null || mc.level == null) return;
+        if (saving != null || ReplaySession.active() || mc.player == null || mc.level == null) return;
         try {
             recording = new Recording(mc);
             recording.apply();

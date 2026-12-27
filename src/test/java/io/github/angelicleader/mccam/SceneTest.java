@@ -11,63 +11,134 @@ import static org.junit.jupiter.api.Assertions.*;
 class SceneTest {
     @TempDir Path temp;
 
-    private Path example() throws IOException {
-        Path file=temp.resolve("Game.mccam");
-        try(var writer=new Scene.Writer(file,1,1,true)) {
-            writer.palette("grass");writer.palette("sand");
-            char[] ground=new char[4096]; Arrays.fill(ground,0,256,(char)1);
-            writer.section(0,new Cell(-1,0,0),ground);
-            writer.frame(0,List.of(new Actor("Recorder",-4,2.5,1,179,0),new Actor("Guest",-4,2.5,5,0,0)));
-            writer.change(500,new Cell(-16,0,0),(char)2);
-            writer.frame(1000,List.of(new Actor("Recorder",-6,2.5,1,-179,0)));
-            writer.sound(new Mixer.Sound(100,"minecraft:sounds/test.ogg",1,1,.5f));
+    private Path exampleV3() throws IOException {
+        Path file = temp.resolve("Game.mccam");
+        try (var writer = new Scene.Writer(file, 1, 1, true, "minecraft:overworld", -64, 384)) {
+            writer.biomePalette("minecraft:plains");
+            writer.biomePalette("minecraft:forest");
+            writer.palette("Block{minecraft:grass_block}[snowy=false]");
+            writer.palette("Block{minecraft:sand}");
+            char[] ground = new char[4096];
+            Arrays.fill(ground, 0, 256, (char) 1);
+            writer.section(0, new Cell(-1, 0, 0), ground);
+            char[] biomes = new char[64];
+            Arrays.fill(biomes, (char) 1);
+            writer.sectionBiomes(new Cell(-1, 0, 0), biomes);
+            byte[] sky = new byte[2048];
+            Arrays.fill(sky, (byte) 0xff);
+            writer.sectionLight(new Cell(-1, 0, 0), sky, null);
+            writer.blockEntity(0, new Cell(-16, 0, 0), new byte[]{1, 2, 3});
+            writer.worldState(0, 6000L, 0f, 0f);
+            writer.worldState(1000, 7000L, 1f, 0f);
+            writer.frame(0, List.of(
+                    new Actor(offlineUuid("Recorder"), "Recorder", -4, 1.0, 1, 179, 0, 179, 179,
+                            FLAG_ON_GROUND | FLAG_SPRINT, 0, "minecraft:diamond_sword", "", "", "", "", ""),
+                    new Actor(offlineUuid("Guest"), "Guest", -4, 1.0, 5, 0, 0, 0, 0,
+                            FLAG_ON_GROUND | FLAG_CROUCH, 0, "", "", "", "", "", "")
+            ));
+            writer.entityFrame(0, List.of(new EntityData(42, "minecraft:cow", -2, 1.0, 3, 90, 0, 90, FLAG_ON_GROUND, 0)));
+            writer.change(500, new Cell(-16, 0, 0), (char) 2);
+            writer.blockEntity(500, new Cell(-16, 0, 0), new byte[]{4, 5, 6});
+            writer.frame(1000, List.of(
+                    new Actor(offlineUuid("Recorder"), "Recorder", -6, 1.0, 1, -179, 0, -179, -179,
+                            FLAG_ON_GROUND, 2, "minecraft:diamond_sword", "", "", "", "", "")
+            ));
+            writer.entityFrame(1000, List.of(new EntityData(42, "minecraft:cow", -4, 1.0, 3, 90, 0, 90, FLAG_ON_GROUND, 0)));
+            writer.sound(new Mixer.Sound(100, "minecraft:sounds/test.ogg", 1, 1, .5f));
             writer.finish(8_000_000_000L);
         }
         return file;
     }
-    @Test void rewindAndInterpolateAcrossNorth() throws Exception {
-        Scene s=Scene.read(example());
-        assertEquals(8_000_000_000L,s.duration);
-        assertEquals(1,s.sounds.size());
-        Cell cell=new Cell(-1,0,0);
-        s.seek(500); assertEquals(2,(int)s.map.get(cell)[0]);
-        s.seek(499); assertEquals(1,(int)s.map.get(cell)[0]);
-        s.seek(1000); assertEquals(2,(int)s.map.get(cell)[0]);
-        assertEquals(-5,s.actors(500).getFirst().x());assertEquals(180f,s.actors(500).getFirst().yaw());
-        assertEquals(1,s.actors(1000).size());
+
+    private Path exampleV2() throws IOException {
+        Path file = temp.resolve("GameV2.mccam");
+        try (var out = new DataOutputStream(new java.util.zip.GZIPOutputStream(Files.newOutputStream(file)))) {
+            out.writeInt(MAGIC_V2);
+            out.writeByte(1); out.writeByte(1); out.writeBoolean(true);
+            out.writeByte(1); out.writeUTF("Block{minecraft:grass_block}");
+            out.writeByte(4); out.writeLong(0); out.writeInt(1);
+            out.writeUTF("OldPlayer");
+            out.writeDouble(0); out.writeDouble(2.62); out.writeDouble(0);
+            out.writeFloat(0); out.writeFloat(0); out.writeFloat(0); out.writeBoolean(false);
+            out.writeByte(0); out.writeLong(1000);
+        }
+        return file;
     }
 
-    @Test void durableEditsPinsCameraAndVisibility() throws Exception {
-        Path file=example();byte[] before=Files.readAllBytes(file);
-        Scene scene=Scene.read(file);
-        Project p=Project.load(file,scene);
-        Cell pos=new Cell(-4,0,3);
-        p.edit(pos,"sand");p.undo(false);assertFalse(p.modifications.containsKey(pos));p.undo(true);
-        p.pins.add(new Project.Pin(300,pos,"Старт"));
-        p.hidden.add("Guest");p.silhouettes.add("Recorder");
-        p.key(new Project.Key(0,1,2,3,179,1,70));
-        p.key(new Project.Key(1000,3,4,5,-179,2,90));
+    @Test void v3RewindInterpolateLightBiomesEntities() throws Exception {
+        Scene s = Scene.read(exampleV3());
+        assertEquals(8_000_000_000L, s.duration);
+        assertEquals("minecraft:overworld", s.dimension);
+        assertEquals(2, s.biomePalette.size());
+        assertEquals(1, s.chunkCount());
+        assertEquals(1, s.sounds.size());
+        assertEquals(1, s.sectionBiomes.size());
+        assertEquals(1, s.skyLight.size());
+
+        Cell sec = new Cell(-1, 0, 0);
+        s.seek(500);
+        assertEquals(2, (int) s.map.get(sec)[0]);
+        assertTrue(s.dirtyBlocks.contains(new Cell(-16, 0, 0)));
+        assertArrayEquals(new byte[]{4, 5, 6}, s.blockEntities.get(new Cell(-16, 0, 0)));
+
+        s.seek(499);
+        assertEquals(1, (int) s.map.get(sec)[0]);
+        assertArrayEquals(new byte[]{1, 2, 3}, s.blockEntities.get(new Cell(-16, 0, 0)));
+
+        s.seek(1000);
+        assertEquals(2, (int) s.map.get(sec)[0]);
+        assertEquals(-5.0, s.actors(500).getFirst().x(), 1e-6);
+        assertEquals(180f, s.actors(500).getFirst().yaw(), 1e-3);
+        assertEquals("minecraft:diamond_sword", s.actors(500).getFirst().mainItem());
+        assertEquals(-3.0, s.entities(500).getFirst().x(), 1e-6);
+        assertEquals(6500L, s.worldState(500).dayTime());
+        assertEquals(0.5f, s.worldState(500).rainLevel(), 1e-3);
+    }
+
+    @Test void v2RemainsReadableAndConvertsEyeY() throws Exception {
+        Scene s = Scene.read(exampleV2());
+        assertEquals(1000L, s.duration);
+        assertEquals(1.0, s.actors(0).getFirst().y(), 1e-3);
+        assertEquals("minecraft:plains", s.biomePalette.getFirst());
+    }
+
+    @Test void durableEditsPinsSmoothPathAndVisibility() throws Exception {
+        Path file = exampleV3();
+        byte[] before = Files.readAllBytes(file);
+        Scene scene = Scene.read(file);
+        Project p = Project.load(file, scene);
+        Cell pos = new Cell(-4, 0, 3);
+        p.edit(pos, "Block{minecraft:sand}");
+        p.undo(false);
+        assertFalse(p.modifications.containsKey(pos));
+        p.undo(true);
+        p.pins.add(new Project.Pin(300, pos, "Старт"));
+        p.hidden.add("Guest");
+        p.silhouettes.add("Recorder");
+        p.speed = 0.5f;
+        p.hud = true;
+        p.key(new Project.Key(0, 0, 2, 0, 179, 0, 70));
+        p.key(new Project.Key(500, 2, 3, 1, -179, 5, 80));
+        p.key(new Project.Key(1000, 4, 4, 0, -170, 10, 90));
         p.save(file);
-        Project restored=Project.load(file,scene);
-        assertEquals("sand",restored.modifications.get(pos));
-        assertEquals("Старт",restored.pins.getFirst().label());
-        assertEquals(180f,restored.sample(500).yaw());assertEquals(80,restored.sample(500).fov());
-        assertTrue(restored.hidden.contains("Guest"));assertTrue(restored.silhouettes.contains("Recorder"));
-        assertArrayEquals(before,Files.readAllBytes(file));
+
+        Project restored = Project.load(file, scene);
+        assertEquals("Block{minecraft:sand}", restored.modifications.get(pos));
+        assertEquals("Старт", restored.pins.getFirst().label());
+        assertEquals(0.5f, restored.speed, 1e-4);
+        assertTrue(restored.hud);
+        Project.Key mid = restored.sample(250);
+        assertTrue(mid.x() > 0.5 && mid.x() < 1.5);
+        assertTrue(mid.fov() >= 70 && mid.fov() <= 80);
+        assertTrue(restored.hidden.contains("Guest"));
+        assertTrue(restored.silhouettes.contains("Recorder"));
+        assertArrayEquals(before, Files.readAllBytes(file));
     }
-    @Test void raycastRespectsVisibilityAndGeometry() throws Exception {
-        Path file=example();Scene scene=Scene.read(file);Project p=Project.load(file,scene);
-        var models=new Models();
-        models.items[1]=new Models.Material("grass",new Models.Face[0],0x68b746,0,true,false);
-        var view=new Viewport(scene,p,models,160,90);
-        view.move(0,0,0,-179,0);p.hidden.add("Recorder");
-        view.render(0);int[] withGuest=view.pixels.clone();p.hidden.add("Guest");view.render(0);
-        assertFalse(Arrays.equals(withGuest,view.pixels));
-        assertEquals(1,view.pick(80,78).id());
-    }
+
     @Test void rejectTruncatedFiles() throws Exception {
-        Path path=example();byte[] bytes=Files.readAllBytes(path);
-        Files.write(path,Arrays.copyOf(bytes,bytes.length-4));
-        assertThrows(IOException.class,()->Scene.read(path));
+        Path path = exampleV3();
+        byte[] bytes = Files.readAllBytes(path);
+        Files.write(path, Arrays.copyOf(bytes, bytes.length - 4));
+        assertThrows(IOException.class, () -> Scene.read(path));
     }
 }

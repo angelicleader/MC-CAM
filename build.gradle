@@ -29,6 +29,10 @@ dependencies {
 }
 
 sourceSets.main.java.srcDir "src/${minecraft_version}/java"
+sourceSets.main.resources.srcDir "src/${minecraft_version}/resources"
+loom {
+    accessWidenerPath = file("src/${minecraft_version}/resources/mccam.accesswidener")
+}
 if (project.hasProperty('smoke')) {
     sourceSets.main.java.srcDir 'src/smoke/java'
     processResources {

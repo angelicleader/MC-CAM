@@ -8,30 +8,34 @@ import java.util.Properties;
 
 final class Settings {
     enum Option {
-        QUALITY("Видео", 1, "480p / 24", "720p / 30", "1080p / 30", "1080p / 60", "1440p / 30"),
+        QUALITY("Видео (паралл.)", 0, "выкл.", "480p / 24", "720p / 30", "1080p / 30", "1080p / 60", "1440p / 30"),
         DETAIL("Детали", 0, "как в игре", "меньше", "больше"),
         DISTANCE("Обзор", 0, "как в игре", "6 чанков", "12 чанков", "20 чанков"),
-        RADIUS("Сцена", 3, "5 × 5 чанков", "9 × 9 чанков", "17 × 17 чанков", "Все чанки"),
+        RADIUS("Чанки", 3, "5 × 5 чанков", "9 × 9 чанков", "17 × 17 чанков", "Все загруженные"),
         FOG("Туман", 0, "как в игре", "выкл."),
         WEATHER("Погода", 0, "как в игре", "ясно", "осадки"),
         TIME("Время", 0, "как в игре", "день", "закат", "ночь"),
         HUD("Интерфейс", 0, "как в игре", "скрыть"),
         SOUND("Звук", 0, "Эффекты", "Без звука"),
-        EXPORT("Экспорт", 1, "480p / 24", "720p / 30", "1080p / 30", "1080p / 60");
+        EXPORT("Экспорт", 2, "480p / 24", "720p / 30", "1080p / 30", "1080p / 60", "1440p / 30", "Как окно"),
+        ENTITIES("Сущности", 0, "игроки + мобы", "только игроки");
 
         final String label;
         final String[] choices;
         int value;
+
         Option(String label, int value, String... choices) {
             this.label = label;
             this.value = value;
             this.choices = choices;
         }
+
         String text() { return label + " · " + choices[value]; }
         void next() { value = (value + 1) % choices.length; }
     }
 
     private static Path file() { return FabricLoader.getInstance().getConfigDir().resolve("mc-cam.properties"); }
+
     static void load() throws IOException {
         if (!Files.isRegularFile(file())) return;
         var props = new Properties();
