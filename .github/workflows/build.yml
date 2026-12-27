@@ -15,12 +15,12 @@ jobs:
       matrix:
         minecraft: ['1.21.4', '1.21.11', '26.3']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.6.0'
       - name: Build and test
@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           ffmpeg -v error -xerror -i build/sample.avi -f null -
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,nb_frames -of csv=p=0 build/sample.avi)" = "mjpeg,160,90,10"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: mc-cam-${{ matrix.minecraft }}
           path: build/libs/mc-cam-${{ matrix.minecraft }}-*.jar
