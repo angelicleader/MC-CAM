@@ -29,6 +29,15 @@ dependencies {
 }
 
 sourceSets.main.java.srcDir "src/${minecraft_version}/java"
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir 'src/smoke/java'
+    processResources {
+        filesMatching('fabric.mod.json') {
+            filter { it.replace('"io.github.angelicleader.mccam.McCam"',
+                '"io.github.angelicleader.mccam.McCam", "io.github.angelicleader.mccam.ClientSmoke"') }
+        }
+    }
+}
 java {
     sourceCompatibility = JavaVersion.toVersion(target[1])
     targetCompatibility = JavaVersion.toVersion(target[1])

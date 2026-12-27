@@ -1,0 +1,106 @@
+package io.github.angelicleader.mccam;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import java.nio.file.Files;
+import java.util.Arrays;
+
+/** Included only in the separate -Psmoke launch, after building the release jar. */
+public final class ClientSmoke implements ClientModInitializer {
+    private int phase, ticks;
+    @Override public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            try { advance(mc); }
+            catch (Exception e) { throw new IllegalStateException("Smoke phase " + phase, e); }
+        });
+    }
+
+    private void next() {
+        McCam.LOG.info("MC-CAM smoke phase {}", ++phase);
+        ticks = 0;
+    }
+
+    private void press(Minecraft mc, String label) throws Exception {
+        Button b = Platform.screen(mc).children().stream().filter(Button.class::isInstance)
+                .map(Button.class::cast).filter(btn -> btn.getMessage().getString().contains(label))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Missing button " + label));
+        // Named development client. Vanilla added an input parameter to onPress after 1.21.4.
+        var press = Arrays.stream(Button.class.getMethods()).filter(m -> m.getName().equals("onPress"))
+                .findFirst().orElseThrow();
+        press.invoke(b, new Object[press.getParameterCount()]);
+        next();
+    }
+
+    private void advance(Minecraft mc) throws Exception {
+        if (++ticks > 2000) throw new IllegalStateException("Timeout at phase " + phase + ", " + Platform.screen(mc));
+        if (ticks % 200 == 0) McCam.LOG.info("Waiting at phase {} on {}", phase, Platform.screen(mc));
+        switch (phase) {
+            case 0 -> {
+                if (ticks < 40 || !(Platform.screen(mc) instanceof TitleScreen title)) return;
+                next();
+                mc.createWorldOpenFlows().createFreshLevel("mccam-ci-" + System.currentTimeMillis(),
+                        MinecraftServer.DEMO_SETTINGS, WorldOptions.DEMO_OPTIONS,
+                        WorldPresets::createNormalWorldDimensions, title);
+            }
+            case 1 -> {
+                if (mc.player == null || Platform.screen(mc) != null) return;
+                KeyMapping.click(mc.options.keySocialInteractions.getDefaultKey());
+                next();
+            }
+            case 2 -> {
+                if (ticks < 8) return;
+                if (!(Platform.screen(mc) instanceof OptionsScreen)) throw new IllegalStateException("P did not open settings");
+                Settings.Option.QUALITY.value = 0;
+                Settings.Option.FOG.value = 1;
+                Settings.Option.WEATHER.value = 1;
+                Settings.Option.TIME.value = 1;
+                Settings.Option.HUD.value = 1;
+                Platform.open(mc, new PauseScreen(true));
+                next();
+            }
+            case 3 -> press(mc, "Начать запись");
+            case 4 -> {
+                if (ticks < 70) return;
+                if (!McCam.active() || !Platform.hidden(mc)) throw new IllegalStateException("Capture inactive");
+                Platform.open(mc, new PauseScreen(true));
+                next();
+            }
+            case 5 -> press(mc, "Остановить запись");
+            case 6 -> {
+                if (ticks < 10) return;
+                try (var dirs = Files.list(Recording.LIBRARY)) {
+                    if (dirs.noneMatch(p -> !p.getFileName().toString().startsWith(".")
+                            && Files.isRegularFile(p.resolve("Game.mccam")) && Files.isRegularFile(p.resolve("Video.avi")))) return;
+                }
+                if (McCam.active() || Platform.hidden(mc)) throw new IllegalStateException("Options not restored");
+                Platform.open(mc, new OptionsScreen());
+                next();
+            }
+            case 7 -> press(mc, "Открыть сцену");
+            case 8 -> press(mc, "-");
+            case 9 -> {
+                if (!(Platform.screen(mc) instanceof EditorScreen)) return;
+                press(mc, "От лица");
+            }
+            case 10 -> {
+                if (ticks < 10) return;
+                press(mc, "Старт");
+            }
+            case 11 -> {
+                if (ticks < 15) return;
+                if (!(Platform.screen(mc) instanceof EditorScreen)) throw new IllegalStateException("Lost editor");
+                McCam.LOG.info("MC-CAM smoke passed");
+                next();
+                mc.stop();
+            }
+        }
+    }
+}

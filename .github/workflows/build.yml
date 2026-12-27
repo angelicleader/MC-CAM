@@ -31,6 +31,20 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           ffmpeg -v error -xerror -i build/sample.avi -f null -
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,nb_frames -of csv=p=0 build/sample.avi)" = "mjpeg,160,90,10"
+      - name: Launch Minecraft, record a world and open the editor
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ALSOFT_DRIVERS: "null"
+          SDL_VIDEODRIVER: x11
+        run: |
+          sudo apt-get install -y -qq xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
+          mkdir -p run
+          printf 'onboardAccessibility:false\nrenderDistance:3\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n' > run/options.txt
+          timeout 420 xvfb-run -a gradle runClient -Psmoke -Pminecraft_version=${{ matrix.minecraft }} --console=plain
+          grep -q 'MC-CAM smoke passed' run/logs/latest.log
+          video=$(find "$HOME/Videos/MC-CAM" -name Video.avi -print -quit)
+          ffmpeg -v error -xerror -i "$video" -f null -
+          ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames "$video"
       - uses: actions/upload-artifact@v6
         with:
           name: mc-cam-${{ matrix.minecraft }}
