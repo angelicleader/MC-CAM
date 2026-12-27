@@ -49,6 +49,7 @@ tasks.withType(JavaCompile).configureEach {
 processResources {
     def props = [version: mod_version, minecraft: minecraft_version, java: target[1], loader: loader_version]
     inputs.properties(props)
+    inputs.property('clientSmoke', project.hasProperty('smoke'))
     filesMatching('fabric.mod.json') { expand(props) }
 }
 jar { from('LICENSE') { rename { 'LICENSE_mc-cam' } } }
