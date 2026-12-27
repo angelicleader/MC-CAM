@@ -48,6 +48,7 @@ final class LibraryScreen extends Panel {
         int[] pixels=new int[320*180];
         Arrays.fill(pixels,0xff121b22);
         Path thumbnail=scene.resolveSibling("thumb.png");
+        boolean haveThumbnail=false;
         if(Files.isRegularFile(thumbnail)) {
             try {
                 BufferedImage img=ImageIO.read(thumbnail.toFile());
@@ -56,6 +57,7 @@ final class LibraryScreen extends Panel {
                     var g=small.createGraphics();
                     try {g.drawImage(img,0,0,320,180,null);} finally {g.dispose();}
                     small.getRGB(0,0,320,180,pixels,0,320);
+                    haveThumbnail=true;
                 }
             } catch(IOException ignored) {}
         }
@@ -68,6 +70,7 @@ final class LibraryScreen extends Panel {
                     durations.put(scene,ReplayScreen.stamp(ms).split("[.]")[0]);break;
                 }
             }
+            if(haveThumbnail)return pixels;
             for(int i=0;i<data.length-3;i++) {
                 if((data[i]&255)!=255 || (data[i+1]&255)!=216 || (data[i+2]&255)!=255)continue;
                 try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data,i,data.length-i))) {
@@ -89,7 +92,7 @@ final class LibraryScreen extends Panel {
     }
     @Override protected void init() {
         w=Math.min(280,width-36); left=(width-w)/2;
-        count=Math.max(1,(height-84)/33);
+        count=Math.max(1,(height-(minecraft.level!=null?98:84))/33);
         first=Math.clamp(first,0,Math.max(0,files.size()-count));
         button(left,height-49,w/2-2,"Загрузить",()->load(files.get(selected))).active=!files.isEmpty()&&!loading;
         button(left+w/2+2,height-49,w/2-2,"Настройки",()->Platform.open(minecraft,new OptionsScreen(this)));
@@ -167,6 +170,8 @@ final class LibraryScreen extends Panel {
         fill(0,26,width,height-80,0xbf060606);
         line(0,25,width,0xff121212);line(0,height-54,width,0xff111111);
         center("Просмотр записей",9,PAPER);
+        if(minecraft.level!=null && !files.isEmpty() && !loading)
+            center(fit("Загрузка повтора закроет текущий мир",width-12),height-64,MUTED);
         if(files.isEmpty()||loading) center(status,height/2-12,loading?ACCENT:PAPER);
         else if(status.startsWith("Ошибка")) {
             fill(0,0,width,25,INK);

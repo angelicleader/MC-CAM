@@ -202,8 +202,6 @@ public final class ReplaySession implements AutoCloseable {
             this.y = 80.0;
             this.z = ((scene.minChunkZ + scene.maxChunkZ) * 0.5) * 16.0 + 8.0;
         }
-
-
     }
 
     static ReplaySession open(Minecraft mc, Path sceneFile, Scene scene, Project project) {
@@ -211,8 +209,8 @@ public final class ReplaySession implements AutoCloseable {
         if (mc.level != null) {
             Platform.clearLevel(mc);
         }
-        RegistryAccess.Frozen registries = Platform.createReplayRegistries(mc);
         try {
+            RegistryAccess.Frozen registries = Platform.createReplayRegistries(mc);
             ReplaySession session = new ReplaySession(mc, sceneFile, scene, project, registries);
             current = session;
             session.output = Math.clamp(project.cursor, 0L, scene.duration);

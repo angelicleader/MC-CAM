@@ -292,7 +292,7 @@ final class ReplayScreen extends Panel {
         if (popup < 0) return;
         popW=Math.clamp(width/3,140,176);
         popX=width-popW-8;
-        popY=popup==3?Math.min(68,height-198):68;
+        popY=68;
         switch(popup) {
             case 0 -> playersPopup();
             case 1 -> markersPopup();
@@ -392,7 +392,6 @@ final class ReplayScreen extends Panel {
     }
 
     private void viewPopup() {
-        
         popRow(0, "Время · " + new String[]{"Авто", "День", "Закат", "Ночь"}[p.time], () -> {
             p.time = (p.time + 1) % 4;
             session.applyAt(session.ms, true);
@@ -414,12 +413,11 @@ final class ReplayScreen extends Panel {
             p.entities = !p.entities;
             session.applyAt(session.ms, true);
         });
-        popRow(6, p.names ? "Имена · вкл" : "Имена · выкл", () -> {
+        popPair(6,p.names?"Имена +":"Имена −",p.markers?"Метки +":"Метки −",()->{
             p.names = !p.names;
-            session.applyAt(session.ms, true);
-        });
-        popRow(7, p.markers ? "Метки · вкл" : "Метки · выкл", () -> p.markers = !p.markers);
-        popH=22+8*18+6;
+            session.applyAt(session.ms,true);
+        },()->p.markers=!p.markers);
+        popH=22+7*18+6;
     }
 
     private void undo(boolean forward) {
@@ -664,10 +662,7 @@ final class ReplayScreen extends Panel {
             changed = true;
             markDirty();
         }
-        if (changed) {
-            session.applyAt(session.ms, false);
-
-        }
+        if (changed) session.applyAt(session.ms, false);
         if (saveAt > 0 && now > saveAt) save();
 
         // Projected 3D marker labels over the live world.

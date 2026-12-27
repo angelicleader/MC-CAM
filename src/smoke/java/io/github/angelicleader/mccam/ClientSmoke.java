@@ -120,6 +120,27 @@ public final class ClientSmoke implements ClientModInitializer {
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_M, true);
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_K, true);
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_T, true);
+                // The path, source and speed controls must respond to actual pointer events.
+                replay.click(116,16,0);
+                replay.release(116,16,0);
+                if (rs.project.speed != 8f) throw new AssertionError("Speed slider failed");
+                replay.click(75,16,0);
+                replay.release(75,16,0);
+                int keyX = 173;
+                replay.click(keyX, 50, 0);
+                replay.release(keyX, 50, 0);
+                if (rs.output <= 0 || rs.output >= rs.scene.duration || rs.ms != rs.output)
+                    throw new AssertionError("Path did not seek");
+                long output = rs.output;
+                replay.click(126, 16, 0);
+                replay.release(126, 16, 0);
+                if (rs.ms != 0 || rs.output != output) throw new AssertionError("Timelines linked unexpectedly");
+                replay.click(99, 51, 0);
+                replay.drag(keyX, 51, 0, keyX-99, 0);
+                replay.release(keyX, 51, 0);
+                if (rs.project.keys.getFirst().ms() != output) throw new AssertionError("Camera key drag failed");
+                replay.click(99, 44, 0);
+                replay.release(99, 44, 0);
                 press(mc, "Инструменты");
             }
             case 10 -> {
@@ -164,6 +185,9 @@ public final class ClientSmoke implements ClientModInitializer {
             }
             case 17 -> {
                 if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 15) return;
+                var rs = ((ReplayScreen)Platform.screen(mc)).session();
+                if (rs.project.keys.size()!=1 || rs.project.anchors.size()!=1 || rs.project.silhouettes.isEmpty())
+                    throw new AssertionError("Lost edits after reopen");
                 Platform.screen(mc).onClose();
                 if (mc.level != null || ReplaySession.active()) throw new AssertionError("Replay still active");
                 McCam.LOG.info("MC-CAM smoke passed");

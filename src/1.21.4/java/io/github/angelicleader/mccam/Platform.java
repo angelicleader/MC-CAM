@@ -339,6 +339,9 @@ final class Platform {
     }
 
     static void clearLevel(Minecraft mc) {
+        // 1.21.4 waits for the integrated server inside Minecraft.disconnect().
+        // Ask the current level to close its connection first, like the pause menu.
+        if (mc.level != null) mc.level.disconnect();
         mc.disconnect();
     }
 
