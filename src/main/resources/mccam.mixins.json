@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "io.github.angelicleader.mccam.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["FogAccess", "TimeMixin", "WeatherMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
