@@ -1,0 +1,49 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.17.21' apply false
+    id 'net.fabricmc.fabric-loom' version '1.17.21' apply false
+}
+
+def targets = [
+    '1.21.4' : ['0.119.4+1.21.4', 21],
+    '1.21.11': ['0.141.7+1.21.11', 21],
+    '26.3'   : ['0.170.0+26.3', 25]
+]
+def target = targets[minecraft_version]
+if (!target) throw new GradleException("Unknown Minecraft version: $minecraft_version")
+def remap = target[1] == 21
+apply plugin: remap ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+version = mod_version
+group = 'io.github.angelicleader'
+base.archivesName = "mc-cam-${minecraft_version}"
+repositories { mavenCentral() }
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    if (remap) mappings loom.officialMojangMappings()
+    def mods = remap ? 'modImplementation' : 'implementation'
+    add(mods, "net.fabricmc:fabric-loader:${loader_version}")
+    add(mods, "net.fabricmc.fabric-api:fabric-api:${target[0]}")
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets.main.java.srcDir "src/${minecraft_version}/java"
+java {
+    sourceCompatibility = JavaVersion.toVersion(target[1])
+    targetCompatibility = JavaVersion.toVersion(target[1])
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = target[1]
+    options.encoding = 'UTF-8'
+}
+processResources {
+    def props = [version: mod_version, minecraft: minecraft_version, java: target[1], loader: loader_version]
+    inputs.properties(props)
+    filesMatching('fabric.mod.json') { expand(props) }
+}
+jar { from('LICENSE') { rename { 'LICENSE_mc-cam' } } }
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed', 'skipped'; exceptionFormat = 'full' }
+}

@@ -1,0 +1,10 @@
+.gradle/
+.serena/
+build/
+run/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
