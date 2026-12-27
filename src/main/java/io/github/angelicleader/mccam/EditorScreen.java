@@ -7,6 +7,7 @@ import java.util.*;
 import static com.mojang.blaze3d.platform.InputConstants.*;
 import static io.github.angelicleader.mccam.Scene.*;
 import static io.github.angelicleader.mccam.Project.*;
+import io.github.angelicleader.mccam.Project.Key;
 
 final class EditorScreen extends Panel {
     private static final String[] TABS={"Камера","Игроки","Блоки","Метки","Сцена"};
@@ -78,7 +79,7 @@ final class EditorScreen extends Panel {
         button(4+unit2*2,bottom,unit2-1,17,"+ 5 с",()->seek(ms+5000));
         camera=action(4+unit2*3,bottom,unit2-1,mode(),this::switchMode);
         hint(action(4+unit2*4,bottom,unit2-1,full?"Панель":"Кадр",()->full=!full),"Скрыть / показать боковую панель · H");
-        hint(action(4+unit2*5,bottom,unit2-1,"Запись",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
+        hint(action(4+unit2*5,bottom,unit2-1,"Сохранить",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
         button(4+unit2*6,bottom,width-8-unit2*6,17,"Назад",this::onClose);
         if(full) return;
         switch(tab) {
@@ -122,7 +123,7 @@ final class EditorScreen extends Panel {
     private void blockTools() {
         field=input(search,"Поиск / ID");
         field.setResponder(s->{search=s;materialPage=0;updateRows();});
-        int count=Math.clamp((height-153)/19,3,12);
+        int count=Math.clamp((height-168)/19,3,12);
         for(int i=0;i<count;i++) {
             int r=i;
             rows.add(row(i+1,"",()->{

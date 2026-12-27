@@ -54,7 +54,7 @@ final class LibraryScreen extends Panel {
             if (error == null) {
                 status = "Видео / MC-CAM";
                 try {
-                    Platform.open(minecraft,new EditorScreen(this,scene,file,Project.load(file,scene)));
+                    Platform.open(minecraft,new EditorScreen(this,scene,path,Project.load(path,scene)));
                 } catch (Exception e) {
                     status="Не удалось загрузить проект";
                     McCam.LOG.error(status,e);
