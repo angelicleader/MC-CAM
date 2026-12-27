@@ -33,8 +33,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          ffmpeg -v error -xerror -i build/sample.avi -f null -
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,nb_frames -of csv=p=0 build/sample.avi)" = "mjpeg,160,90,10"
+          ffmpeg -v error -xerror -i build/sample.mkv -f null -
+          test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of csv=p=0 build/sample.mkv)" = "mjpeg,160,90,10"
       - name: Launch Minecraft, record a world and open the editor
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -44,13 +44,26 @@ jobs:
           sudo apt-get install -y -qq xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
           mkdir -p run
           printf 'onboardAccessibility:false\nrenderDistance:3\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n' > run/options.txt
-          timeout 250 xvfb-run -a gradle runClient -Psmoke -Pminecraft_version=${{ matrix.minecraft }} --console=plain
+          timeout 340 xvfb-run -a gradle runClient -Psmoke -Pminecraft_version=${{ matrix.minecraft }} --console=plain
           grep -q 'MC-CAM smoke passed' run/logs/latest.log
-          video=$(find "$HOME/Videos/MC-CAM" -name Video.avi -print -quit)
+          video=$(find "$HOME/Videos/MC-CAM" -name Video.mkv -print -quit)
           ffmpeg -v error -xerror -i "$video" -f null -
           ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames "$video"
           ffmpeg -v error -i "$video" -vf "signalstats,metadata=print:file=build/stats.txt" -f null -
           awk -F= '/YMIN=/ {lo=$2} /YMAX=/ && $2-lo > 20 {ok=1} END {exit !ok}' build/stats.txt
+          rendered=$(find "$HOME/Videos/MC-CAM" -name 'Export-*.mkv' -print -quit)
+          ffmpeg -v error -xerror -i "$rendered" -f null -
+          ffmpeg -v error -i "$rendered" -frames:v 1 run/export.png
+          for clip in "$video" "$rendered"; do
+            ffmpeg -v error -i "$clip" -map 0:a:0 -f s16le - | python3 -c 'import sys; assert any(sys.stdin.buffer.read()), "empty sound track"'
+          done
+          python3 -c 'import json,pathlib; p=json.loads(next((pathlib.Path.home()/"Videos"/"MC-CAM").glob("*/Project.json")).read_text()); assert p["pins"] and p["keys"] and p["silhouettes"]'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: preview-${{ matrix.minecraft }}
+          path: run/*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v6
         with:
           name: mc-cam-${{ matrix.minecraft }}

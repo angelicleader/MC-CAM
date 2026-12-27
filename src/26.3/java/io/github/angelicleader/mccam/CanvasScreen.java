@@ -16,20 +16,38 @@ abstract class CanvasScreen extends Screen {
 
     CanvasScreen(String title) { super(Component.literal(title)); }
 
+    int mx,my;
     abstract void paint();
+    abstract void controls();
+    void field(net.minecraft.client.gui.components.EditBox edit) { edit.extractRenderState(graphics,mx,my,0); }
+    boolean drag(double x,double y,int b,double dx,double dy) { return false; }
+    boolean release(double x,double y,int b) { return false; }
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        return scroll(x,y,vertical) || super.mouseScrolled(x,y,horizontal,vertical);
+    }
+    boolean scroll(double x,double y,double delta) { return false; }
+    @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy) {
+        return drag(e.x(),e.y(),e.button(),dx,dy) || super.mouseDragged(e,dx,dy);
+    }
+    @Override public boolean mouseReleased(MouseButtonEvent e) {
+        return release(e.x(),e.y(),e.button()) || super.mouseReleased(e);
+    }
     boolean click(double x, double y, int button) { return false; }
     boolean key(int code, boolean down) { return false; }
 
     @Override public void extractBackground(GuiGraphicsExtractor g, int x, int y, float t) {}
     @Override public void extractRenderState(GuiGraphicsExtractor g, int x, int y, float t) {
-        graphics = g;
+        graphics = g; mx=x; my=y;
         paint();
-        super.extractRenderState(g, x, y, t);
+        controls();
     }
     void fill(int x, int y, int w, int h, int color) { graphics.fill(x, y, x + w, y + h, color); }
     void text(String s, int x, int y, int color) { graphics.text(font, s, x, y, color, false); }
 
     void image(int[] pixels, int w, int h, int x, int y, int width, int height, boolean changed) {
+        if (texture != null && (texture.getPixels().getWidth()!=w || texture.getPixels().getHeight()!=h)) {
+            minecraft.getTextureManager().release(VIEW); texture=null;
+        }
         if (texture == null) {
             texture = new DynamicTexture(() -> "MC-CAM", w, h, false);
             minecraft.getTextureManager().register(VIEW, texture);

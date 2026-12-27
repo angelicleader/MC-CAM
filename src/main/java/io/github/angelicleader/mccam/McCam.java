@@ -29,7 +29,20 @@ public final class McCam implements ClientModInitializer {
         };
     }
 
+    public static void captureFrame() {
+        Recording r=recording;
+        if(r!=null) r.capture();
+    }
+    public static void changed(net.minecraft.world.level.chunk.LevelChunk chunk, net.minecraft.core.BlockPos pos,
+                               net.minecraft.world.level.block.state.BlockState state) {
+        Recording r=recording;
+        if(r!=null) r.block(chunk,pos,state);
+    }
     @Override public void onInitializeClient() {
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound,event,range) -> {
+            Recording r=recording;
+            if(r!=null) r.sound(sound);
+        }));
         try { Settings.load(); }
         catch (Exception ex) { LOG.warn("Cannot read MC-CAM settings", ex); }
         var shortcut = Platform.register();

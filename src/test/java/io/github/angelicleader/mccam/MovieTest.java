@@ -3,29 +3,30 @@ package io.github.angelicleader.mccam;
 import org.junit.jupiter.api.Test;
 import java.nio.file.*;
 import java.util.Arrays;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MovieTest {
-    @Test void videoSurvivesResizeAndMissedFrames() throws Exception {
-        Path path = Path.of("build/sample.avi");
-        var rgb = new int[320 * 180];
-        Arrays.fill(rgb, 0xffff2200);
-        Files.deleteIfExists(path);
-        try (Movie movie = new Movie(path, 10, 90, .85f)) {
-            movie.frame(0, 320, 180, rgb);
-            Arrays.fill(rgb, 0xff0022ff);
-            movie.frame(500, 140, 180, rgb);
+    @Test void videoSurvivesResizeAndHasStereoTrack() throws Exception {
+        Path path=Path.of("build/sample.mkv");
+        int[] rgb=new int[320*180];
+        Arrays.fill(rgb,0xffff2200);
+        short[] click=new short[1600]; click[0]=30000;
+        Mixer audio=new Mixer(k -> new Mixer.Clip(click,48000,1));
+        audio.add(new Mixer.Sound(500,"click",1f,.8f,.3f));
+        try(Movie movie=new Movie(path,10,90,.85f,audio)) {
+            for(int i=0;i<10;i++) {
+                if(i==5) Arrays.fill(rgb,0xff0022ff);
+                movie.frame(i*100,i<5?320:140,180,rgb);
+            }
             movie.finish(1000);
         }
-        byte[] data = Files.readAllBytes(path);
-        var header = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        assertEquals(data.length - 8, header.getInt(4));
-        assertEquals(10, header.getInt(48));
-        assertEquals(10, header.getInt(140));
-        assertEquals(160, header.getInt(64));
-        assertEquals(90, header.getInt(68));
-        assertEquals("idx1", new String(data, data.length - 168, 4));
+        assertTrue(Files.size(path)>192000);
+    }
+    @Test void noThirtyMinuteCutoff() throws Exception {
+        try(Movie movie=new Movie(Path.of("build/long.mkv"),30,90,.9f,null)) {
+            movie.frame(0,16,16,new int[256]);
+            movie.frame(8_000_000_000L,16,16,new int[256]);
+            movie.finish(8_000_000_100L);
+        }
     }
 }

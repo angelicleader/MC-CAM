@@ -14,20 +14,38 @@ abstract class CanvasScreen extends Screen {
 
     CanvasScreen(String title) { super(Component.literal(title)); }
 
+    int mx,my;
     abstract void paint();
+    abstract void controls();
+    void field(net.minecraft.client.gui.components.EditBox edit) { edit.render(graphics,mx,my,0); }
+    boolean drag(double x,double y,int b,double dx,double dy) { return false; }
+    boolean release(double x,double y,int b) { return false; }
+    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        return scroll(x,y,vertical) || super.mouseScrolled(x,y,horizontal,vertical);
+    }
+    boolean scroll(double x,double y,double delta) { return false; }
+    @Override public boolean mouseDragged(double x,double y,int b,double dx,double dy) {
+        return drag(x,y,b,dx,dy) || super.mouseDragged(x,y,b,dx,dy);
+    }
+    @Override public boolean mouseReleased(double x,double y,int b) {
+        return release(x,y,b) || super.mouseReleased(x,y,b);
+    }
     boolean click(double x, double y, int button) { return false; }
     boolean key(int code, boolean down) { return false; }
 
     @Override public void renderBackground(GuiGraphics g, int x, int y, float t) {}
     @Override public void render(GuiGraphics g, int x, int y, float t) {
-        graphics = g;
+        graphics = g; mx=x; my=y;
         paint();
-        super.render(g, x, y, t);
+        controls();
     }
     void fill(int x, int y, int w, int h, int color) { graphics.fill(x, y, x + w, y + h, color); }
     void text(String s, int x, int y, int color) { graphics.drawString(font, s, x, y, color, false); }
 
     void image(int[] pixels, int w, int h, int x, int y, int width, int height, boolean changed) {
+        if (texture != null && (texture.getPixels().getWidth()!=w || texture.getPixels().getHeight()!=h)) {
+            minecraft.getTextureManager().release(VIEW); texture=null;
+        }
         if (texture == null) {
             texture = new DynamicTexture(w, h, false);
             minecraft.getTextureManager().register(VIEW, texture);

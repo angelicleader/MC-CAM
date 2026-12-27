@@ -39,6 +39,13 @@ public final class ClientSmoke implements ClientModInitializer {
         next();
     }
 
+    private void snapshot(Minecraft mc,String name) {
+        Platform.capture(mc,img->{
+            try(img) { img.writeToFile(java.nio.file.Path.of(name+".png")); }
+            catch(Exception e) { throw new RuntimeException(e); }
+        });
+    }
+
     private void advance(Minecraft mc) throws Exception {
         if (++ticks > 2000) throw new IllegalStateException("Timeout at phase " + phase + ", " + Platform.screen(mc));
         if (ticks % 200 == 0) McCam.LOG.info("Waiting at phase {} on {}", phase, Platform.screen(mc));
@@ -58,7 +65,9 @@ public final class ClientSmoke implements ClientModInitializer {
             case 2 -> {
                 if (ticks < 8) return;
                 if (!(Platform.screen(mc) instanceof OptionsScreen)) throw new IllegalStateException("P did not open settings");
+                snapshot(mc,"options");
                 Settings.Option.QUALITY.value = 0;
+                Settings.Option.EXPORT.value = 0;
                 Settings.Option.FOG.value = 1;
                 Settings.Option.WEATHER.value = 1;
                 Settings.Option.TIME.value = 1;
@@ -68,6 +77,8 @@ public final class ClientSmoke implements ClientModInitializer {
             }
             case 3 -> press(mc, "Начать запись");
             case 4 -> {
+                if(ticks==18 || ticks==40) mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                        net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK,1f));
                 if (ticks < 70) return;
                 if (!McCam.active() || !Platform.hidden(mc)) throw new IllegalStateException("Capture inactive");
                 Platform.open(mc, new PauseScreen(true));
@@ -78,7 +89,7 @@ public final class ClientSmoke implements ClientModInitializer {
                 if (ticks < 10) return;
                 try (var dirs = Files.list(Recording.LIBRARY)) {
                     if (dirs.noneMatch(p -> !p.getFileName().toString().startsWith(".")
-                            && Files.isRegularFile(p.resolve("Game.mccam")) && Files.isRegularFile(p.resolve("Video.avi")))) return;
+                            && Files.isRegularFile(p.resolve("Game.mccam")) && Files.isRegularFile(p.resolve("Video.mkv")))) return;
                 }
                 if (McCam.active() || Platform.hidden(mc)) throw new IllegalStateException("Options not restored");
                 Platform.open(mc, new OptionsScreen());
@@ -97,6 +108,41 @@ public final class ClientSmoke implements ClientModInitializer {
             case 11 -> {
                 if (ticks < 15) return;
                 if (!(Platform.screen(mc) instanceof EditorScreen)) throw new IllegalStateException("Lost editor");
+                var editor=(EditorScreen)Platform.screen(mc);
+                editor.key(com.mojang.blaze3d.platform.InputConstants.KEY_M,true);
+                editor.key(com.mojang.blaze3d.platform.InputConstants.KEY_K,true);
+                press(mc,"Экспорт");
+            }
+            case 12 -> {
+                if(ticks<12) return;
+                snapshot(mc,"editor");
+                press(mc,"Игроки");
+            }
+            case 13 -> {
+                if(ticks<8)return;
+                press(mc,"Силуэт");
+            }
+            case 14 -> {
+                if(ticks<8)return;
+                snapshot(mc,"players");
+                press(mc,"Блоки");
+            }
+            case 15 -> {
+                if(ticks<10)return;
+                snapshot(mc,"blocks");
+                next();
+            }
+            case 16 -> {
+                if(ticks<10) return;
+                try(var dirs=Files.walk(Recording.LIBRARY)) {
+                    if(dirs.noneMatch(p->p.getFileName().toString().startsWith("Export-"))) return;
+                }
+                Platform.screen(mc).onClose();
+                next();
+            }
+            case 17 -> press(mc,"-");
+            case 18 -> {
+                if(!(Platform.screen(mc) instanceof EditorScreen) || ticks<8)return;
                 McCam.LOG.info("MC-CAM smoke passed");
                 next();
                 mc.stop();
