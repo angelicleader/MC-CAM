@@ -151,7 +151,13 @@ final class LibraryScreen extends Panel {
                 Platform.open(minecraft,new ReplayScreen(ReplaySession.open(minecraft,path,scene,Project.load(path,scene))));
             } catch(Exception e) {
                 status="Ошибка чтения проекта";
-                McCam.LOG.error(status,e);rebuildWidgets();
+                McCam.LOG.error(status,e);
+                if (ReplaySession.active()) ReplaySession.current().close();
+                if (Platform.screen(minecraft)!=this) {
+                    var library = new LibraryScreen(new net.minecraft.client.gui.screens.TitleScreen());
+                    library.status=status;
+                    Platform.open(minecraft,library);
+                } else rebuildWidgets();
             }
         }));
     }
@@ -161,7 +167,11 @@ final class LibraryScreen extends Panel {
         fill(0,26,width,height-80,0xbf060606);
         line(0,25,width,0xff121212);line(0,height-54,width,0xff111111);
         center("Просмотр записей",9,PAPER);
-        if(files.isEmpty()||loading||status.startsWith("Ошибка")) center(status,height/2-12,loading?ACCENT:PAPER);
+        if(files.isEmpty()||loading) center(status,height/2-12,loading?ACCENT:PAPER);
+        else if(status.startsWith("Ошибка")) {
+            fill(0,0,width,25,INK);
+            center(status,9,CORAL);
+        }
         if(!files.isEmpty() && !loading) {
             int n=Math.min(count,files.size()-first);
             if(imagePage!=first || visibleCount!=covers.size()) {

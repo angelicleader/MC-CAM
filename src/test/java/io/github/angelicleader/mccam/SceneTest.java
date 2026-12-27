@@ -135,6 +135,27 @@ class SceneTest {
         assertArrayEquals(before, Files.readAllBytes(file));
     }
 
+    @Test void remapClockFreezeAndRetimedEffects() throws Exception {
+        Path file = exampleV2();
+        Scene data = Scene.read(file);
+        Project p = Project.load(file, data);
+        assertEquals(321, p.source(321, 1000));
+        assertTrue(p.anchor(250, 500));
+        assertTrue(p.anchor(750, 500));
+        assertFalse(p.anchor(500, 300));
+        p.cursor = 750;
+        p.save(file);
+        p = Project.load(file, data);
+        assertEquals(750, p.cursor);
+        assertEquals(250, p.source(125, 1000));
+        assertEquals(500, p.source(650, 1000));
+        assertEquals(750, p.source(875, 1000));
+        data.sounds.clear();
+        for (long t : new long[]{250,500,750})
+            data.sounds.add(new Mixer.Sound(t,"test",1,1,1));
+        assertEquals(List.of(125L,750L,875L),p.timedAudio(data).stream().map(Mixer.Sound::ms).toList());
+    }
+
     @Test void rejectTruncatedFiles() throws Exception {
         Path path = exampleV3();
         byte[] bytes = Files.readAllBytes(path);

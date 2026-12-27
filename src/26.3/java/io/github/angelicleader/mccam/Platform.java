@@ -104,7 +104,7 @@ final class Platform {
     static RegistryAccess.Frozen createReplayRegistries(Minecraft mc) {
         var layers = ClientRegistryLayer.createRegistryAccess();
         var staticAccess = layers.getAccessForLoading(ClientRegistryLayer.REMOTE);
-        var vanilla = ServerPacksSource.createVanillaPackSource();
+        var vanilla = ServerPacksSource.createVanillaPackSource().fullResources();
         try (var rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(vanilla))) {
             List<HolderLookup.RegistryLookup<?>> lookups = new ArrayList<>();
             staticAccess.registries().forEach(e -> lookups.add(e.value()));

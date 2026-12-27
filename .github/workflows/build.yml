@@ -58,7 +58,7 @@ jobs:
           for clip in "$video" "$rendered"; do
             ffmpeg -v error -i "$clip" -map 0:a:0 -f s16le - | python3 -c 'import sys; assert any(sys.stdin.buffer.read()), "empty sound track"'
           done
-          python3 -c 'import json,pathlib; p=json.loads(next((pathlib.Path.home()/"Videos"/"MC-CAM").glob("*/Project.json")).read_text()); assert p["pins"] and p["keys"] and p["silhouettes"] and p["blocks"]'
+          python3 -c 'import json,pathlib; p=json.loads(next((pathlib.Path.home()/"Videos"/"MC-CAM").glob("*/Project.json")).read_text()); assert p["pins"] and p["keys"] and p["anchors"] and p["silhouettes"] and p["blocks"]'
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -106,7 +106,7 @@ public final class ClientSmoke implements ClientModInitializer {
             case 9 -> {
                 if(ticks>400 && !(Platform.screen(mc) instanceof ReplayScreen))
                     throw new IllegalStateException("Could not open replay: "+Platform.screen(mc));
-                if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 30) return;
+                if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 65) return;
                 snapshot(mc, "replay");
                 var replay = (ReplayScreen) Platform.screen(mc);
                 var rs = replay.session();

@@ -203,8 +203,7 @@ final class ReplayScreen extends Panel {
         }
     }
 
-    boolean exportFinished() { return !exporting(); }
-    void triggerExport() { startExport(); }
+    boolean exportFinished() { return export == null; }
     ReplaySession session() { return session; }
 
     private Button popBtn(int x, int y, int w, String text, Runnable run) {
@@ -575,13 +574,13 @@ final class ReplayScreen extends Panel {
         if (!pressed) return false;
         pressed = false;
         if (dragged || insideDock(x, y) || insidePopup(x, y) || insideToolbar(x, y)) return true;
-        if (popup == 1) {
+        if (!hideUi && popup == 1) {
             var hit = session.pickAtScreen(x, y, width, height);
             if (hit == null) note("Нет блока под курсором");
             else { addPin(hit.cell()); rebuildWidgets(); }
             return true;
         }
-        if (popup == 2) {
+        if (!hideUi && popup == 2) {
             var hit = session.pickAtScreen(x, y, width, height);
             if (hit == null) { note("Нет блока под курсором"); return true; }
             if (b == MOUSE_BUTTON_MIDDLE) {
@@ -699,7 +698,7 @@ final class ReplayScreen extends Panel {
             center("Рендер видео",height/2-75,PAPER);
             center("MKV  ·  "+stamp(p.out-p.in),height/2+40,MUTED);
         } else tracks();
-        if(now<noticeUntil)tip(notice,width/2,height-42);
+        if(!dialog && now<noticeUntil)tip(notice,width/2,height-42);
     }
 
     private void cursor(int x,int y) {

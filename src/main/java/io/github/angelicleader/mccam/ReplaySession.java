@@ -453,7 +453,12 @@ public final class ReplaySession implements AutoCloseable {
             if (rp == null) {
                 PlayerInfo info = playerInfos.get(name);
                 if (info == null) continue;
-                rp = new RemotePlayer(level, info.getProfile());
+                rp = new RemotePlayer(level, info.getProfile()) {
+                    // In a replay there is no server to send the glowing entity flag.
+                    @Override public boolean isCurrentlyGlowing() {
+                        return project.silhouettes.contains(name);
+                    }
+                };
                 rp.setId(nextActorId--);
                 rp.setPos(a.x(), a.y(), a.z());
                 rp.setYRot(a.yaw());
@@ -490,7 +495,6 @@ public final class ReplaySession implements AutoCloseable {
             rp.setSwimming(a.swim());
             rp.setInvisible(a.invisible());
             rp.hurtTime = a.hurtTime();
-            rp.setGlowingTag(project.silhouettes.contains(name));
             if (a.fallFlying()) rp.setPose(Pose.FALL_FLYING);
             else if (a.swim()) rp.setPose(Pose.SWIMMING);
             else if (a.crouch()) rp.setPose(Pose.CROUCHING);
