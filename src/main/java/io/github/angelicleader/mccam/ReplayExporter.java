@@ -19,7 +19,7 @@ final class ReplayExporter {
     private final ExecutorService encoder = Executors.newSingleThreadExecutor(r -> new Thread(r, "MC-CAM export"));
     private final int fps;
     private final long startMs, duration;
-    private final long savedMs;
+    private final long savedMs, savedOutput;
     private final boolean savedHideGui, savedVsync;
     private final int savedFpsLimit;
     private final String savedTitle;
@@ -46,13 +46,14 @@ final class ReplayExporter {
         this.startMs = p.in;
         this.duration = Math.max(100, p.out - p.in);
         this.savedMs = session.ms;
+        this.savedOutput = session.output;
         this.savedHideGui = Platform.hidden(mc);
         this.savedVsync = mc.options.enableVsync().get();
         this.savedFpsLimit = mc.options.framerateLimit().get();
         this.savedTitle = "Minecraft";
 
         Mixer mix = p.sound && !session.scene.sounds.isEmpty() ? new Mixer(Effects::decode) : null;
-        if (mix != null) mix.range(session.scene.sounds, p.in, p.out);
+        if (mix != null) mix.range(p.timedAudio(session.scene), p.in, p.out);
         this.tempFile = Files.createTempFile(sceneFile.getParent(), ".export-", ".tmp");
         try {
             this.movie = new Movie(tempFile, fps, height, .93f, mix);
@@ -79,7 +80,8 @@ final class ReplayExporter {
             return;
         }
         long t = frameIndex * 1000L / fps;
-        session.applyAt(startMs + t, frameIndex == 0);
+        session.output = Math.min(startMs + t, session.scene.duration);
+        session.applyAt(session.project.source(session.output, session.scene.duration), frameIndex == 0);
         frameReady = true;
     }
 
@@ -153,6 +155,7 @@ final class ReplayExporter {
             } finally {
                 try { Files.deleteIfExists(tempFile); } catch (Exception ignored) {}
                 mc.execute(() -> {
+                    session.output = savedOutput;
                     session.applyAt(savedMs, true);
                     done = true;
                 });

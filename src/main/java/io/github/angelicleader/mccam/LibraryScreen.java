@@ -1,6 +1,5 @@
 package io.github.angelicleader.mccam;
 
-import net.minecraft.client.gui.screens.Screen;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
@@ -8,180 +7,195 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.imageio.ImageIO;
 
-/** ReplayMod-style Replay Viewer browser. */
 final class LibraryScreen extends Panel {
-    private final Screen parent;
-    private List<Path> files = List.of();
-    private final Map<Path, int[]> covers = new ConcurrentHashMap<>();
-    private final Map<Path, String> sizes = new ConcurrentHashMap<>();
-    private int page, top, left, w, list;
+    private final net.minecraft.client.gui.screens.Screen parent;
+    private List<Path> files=List.of();
+    private final Map<Path,int[]> covers=new ConcurrentHashMap<>();
+    private int first,selected,left,w,count;
+    private long lastClick;
+    private boolean scrolling;
+    private int[] atlas;
+    private int visibleCount;
+    private final Map<Path,String> durations=new ConcurrentHashMap<>();
+    private final Map<Path,String> labels=new HashMap<>();
+    private final Map<Path,Long> sizes=new HashMap<>();
+    private int imagePage=-1;
     private String status;
     private boolean loading;
-    private int[] previous;
 
-    LibraryScreen(Screen parent) {
-        super("MC-CAM · Повторы");
-        this.parent = parent;
-        reload();
-    }
 
-    private void reload() {
+    LibraryScreen(net.minecraft.client.gui.screens.Screen parent) {
+        super("MC-CAM · Библиотека");
+        this.parent=parent;
         try {
             Files.createDirectories(Recording.LIBRARY);
-            try (var dirs = Files.list(Recording.LIBRARY)) {
-                files = dirs.filter(p -> !p.getFileName().toString().startsWith("."))
-                        .map(p -> p.resolve("Game.mccam")).filter(Files::isRegularFile)
+            try(var dirs=Files.list(Recording.LIBRARY)) {
+                files=dirs.filter(p->!p.getFileName().toString().startsWith("."))
+                        .map(p->p.resolve("Game.mccam")).filter(Files::isRegularFile)
                         .sorted(Comparator.reverseOrder()).toList();
             }
-            page = Math.clamp(page, 0, Math.max(0, (files.size() - 1) / 5));
-            status = files.isEmpty() ? "Записей пока нет · Начните запись через Esc" : "Видео / MC-CAM";
-        } catch (IOException e) {
-            status = "Не удалось открыть папку MC-CAM";
-        }
-    }
-
-    private int[] cover(Path scene) {
-        int[] pixels = new int[320 * 180];
-        Arrays.fill(pixels, 0xff11141a);
-        // 1. Prefer lightweight thumb.png captured on recording start.
-        Path thumbFile = scene.resolveSibling("thumb.png");
-        if (Files.isRegularFile(thumbFile)) {
-            try {
-                BufferedImage img = ImageIO.read(thumbFile.toFile());
-                if (img != null) {
-                    var scaled = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
-                    var g = scaled.createGraphics();
-                    try { g.drawImage(img, 0, 0, 320, 180, null); } finally { g.dispose(); }
-                    scaled.getRGB(0, 0, 320, 180, pixels, 0, 320);
-                    return pixels;
-                }
-            } catch (Exception e) {
-                McCam.LOG.debug("thumb.png unavailable", e);
+            for(Path file:files) {
+                String date=file.getParent().getFileName().toString().replace('_',' ');
+                if(date.length()>=19)date=date.substring(0,11)+date.substring(11,19).replace('-',':')+date.substring(19);
+                labels.put(file,date);
+                try {sizes.put(file,Files.size(file));}catch(IOException ignored){}
             }
+            status=files.isEmpty()?"Сцен пока нет · Начните запись через Esc":"Видео / MC-CAM";
+        } catch(IOException e) {status="Не удалось открыть папку MC-CAM";}
+    }
+    private int[] cover(Path scene) {
+        Path movie=scene.resolveSibling("Video.mkv");
+        int[] pixels=new int[320*180];
+        Arrays.fill(pixels,0xff121b22);
+        Path thumbnail=scene.resolveSibling("thumb.png");
+        if(Files.isRegularFile(thumbnail)) {
+            try {
+                BufferedImage img=ImageIO.read(thumbnail.toFile());
+                if(img!=null) {
+                    var small=new BufferedImage(320,180,BufferedImage.TYPE_INT_RGB);
+                    var g=small.createGraphics();
+                    try {g.drawImage(img,0,0,320,180,null);} finally {g.dispose();}
+                    small.getRGB(0,0,320,180,pixels,0,320);
+                }
+            } catch(IOException ignored) {}
         }
-        // 2. Fallback: extract first JPEG frame from Video.mkv if present.
-        Path movie = scene.resolveSibling("Video.mkv");
-        if (!Files.isRegularFile(movie)) return pixels;
-        try (var stream = Files.newInputStream(movie)) {
-            byte[] data = stream.readNBytes(1024 * 1024);
-            for (int i = 0; i < data.length - 3; i++) {
-                if ((data[i] & 255) != 255 || (data[i + 1] & 255) != 216 || (data[i + 2] & 255) != 255) continue;
-                try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(data, i, data.length - i))) {
-                    var reader = ImageIO.getImageReadersByFormatName("jpeg").next();
+        if(!Files.isRegularFile(movie))return pixels;
+        try(var stream=Files.newInputStream(movie)) {
+            byte[] data=stream.readNBytes(1024*1024);
+            for(int i=0;i<Math.min(512,data.length-10);i++) {
+                if((data[i]&255)==0x44 && (data[i+1]&255)==0x89 && (data[i+2]&255)==0x88) {
+                    var ms=(long)java.nio.ByteBuffer.wrap(data,i+3,8).getDouble();
+                    durations.put(scene,ReplayScreen.stamp(ms).split("[.]")[0]);break;
+                }
+            }
+            for(int i=0;i<data.length-3;i++) {
+                if((data[i]&255)!=255 || (data[i+1]&255)!=216 || (data[i+2]&255)!=255)continue;
+                try(var input=ImageIO.createImageInputStream(new ByteArrayInputStream(data,i,data.length-i))) {
+                    var reader=ImageIO.getImageReadersByFormatName("jpeg").next();
                     try {
                         reader.setInput(input);
-                        if (reader.getWidth(0) > 3840 || reader.getHeight(0) > 2160) return pixels;
-                        var source = reader.read(0);
-                        var thumb = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
-                        var g = thumb.createGraphics();
-                        try { g.drawImage(source, 0, 0, 320, 180, null); } finally { g.dispose(); }
-                        thumb.getRGB(0, 0, 320, 180, pixels, 0, 320);
-                    } finally { reader.dispose(); }
+                        if(reader.getWidth(0)>3840 || reader.getHeight(0)>2160) return pixels;
+                        var source=reader.read(0);
+                        var thumb=new BufferedImage(320,180,BufferedImage.TYPE_INT_RGB);
+                        var g=thumb.createGraphics();
+                        try { g.drawImage(source,0,0,320,180,null); } finally { g.dispose(); }
+                        thumb.getRGB(0,0,320,180,pixels,0,320);
+                    } finally {reader.dispose();}
                 }
                 break;
             }
-        } catch (Exception e) {
-            McCam.LOG.debug("Thumbnail unavailable", e);
-        }
+        } catch(Exception e) { McCam.LOG.debug("Thumbnail unavailable",e); }
         return pixels;
     }
-
-    private String formatSize(Path scene) {
-        try {
-            long bytes = Files.size(scene);
-            Path video = scene.resolveSibling("Video.mkv");
-            if (Files.isRegularFile(video)) bytes += Files.size(video);
-            if (bytes >= 1_048_576) return String.format(Locale.ROOT, "%.1f МБ", bytes / 1_048_576.0);
-            return String.format(Locale.ROOT, "%d КБ", Math.max(1, bytes / 1024));
-        } catch (IOException e) {
-            return "";
-        }
-    }
-
     @Override protected void init() {
-        top = (height - 208) / 2;
-        w = Math.min(480, width - 18);
-        left = (width - w) / 2;
-        list = Math.max(150, (w - 20) * 46 / 100);
-        previous = null;
-
-        List<Path> current = files.isEmpty() ? List.of() : files.subList(page * 5, Math.min(files.size(), page * 5 + 5));
-        for (int i = 0; i < current.size(); i++) {
-            Path file = current.get(i);
-            String date = file.getParent().getFileName().toString().replace('_', ' ');
-            if (date.length() >= 19) date = date.substring(0, 11) + date.substring(11, 19).replace('-', ':') + date.substring(19);
-            button(left + 8, top + 34 + 23 * i, list, 20, date, () -> load(file)).active = !loading;
-        }
-        if (!current.isEmpty()) {
-            CompletableFuture.runAsync(() -> current.forEach(f -> {
-                covers.computeIfAbsent(f, this::cover);
-                sizes.computeIfAbsent(f, this::formatSize);
-            }));
-        }
-
-        button(left + 8, top + 158, 28, 19, "<", () -> { page--; rebuildWidgets(); }).active = page > 0 && !loading;
-        button(left + 39, top + 158, 28, 19, ">", () -> { page++; rebuildWidgets(); }).active = (page + 1) * 5 < files.size() && !loading;
-        hint(button(left + 70, top + 158, list - 62, 19, "Открыть папку", () -> Platform.openFolder(Recording.LIBRARY)), "Открыть папку записей");
-        button(left + list + 16, top + 158, w - list - 24, 19, "Назад", this::onClose);
+        w=Math.min(280,width-36); left=(width-w)/2;
+        count=Math.max(1,(height-84)/33);
+        first=Math.clamp(first,0,Math.max(0,files.size()-count));
+        button(left,height-49,w/2-2,"Загрузить",()->load(files.get(selected))).active=!files.isEmpty()&&!loading;
+        button(left+w/2+2,height-49,w/2-2,"Настройки",()->Platform.open(minecraft,new OptionsScreen(this)));
+        button(left,height-25,w/2-2,"Открыть папку",()->Platform.openFolder(Recording.LIBRARY));
+        button(left+w/2+2,height-25,w/2-2,"Назад",this::onClose);
+        request();
     }
-
+    private void request() {
+        imagePage=-1;
+        List<Path> current=files.subList(first,Math.min(first+count,files.size()));
+        CompletableFuture.runAsync(()->current.forEach(f->covers.computeIfAbsent(f,this::cover)));
+    }
+    private void page(int value) {
+        int now=Math.clamp(value,0,Math.max(0,files.size()-count));
+        if(first!=now){first=now;request();}
+    }
+    private void scrollTo(double y) {
+        page((int)Math.round((y-28)/(height-84)*files.size()-count*.5));
+    }
+    @Override boolean scroll(double x,double y,double delta) {page(first+(delta<0?1:-1));return true;}
+    @Override boolean click(double x,double y,int b) {
+        if(loading || y<28 || y>=height-55)return false;
+        if(x>left+w && x<=left+w+12 && files.size()>count){scrolling=true;scrollTo(y);return true;}
+        if(x<left || x>=left+w)return false;
+        int n=(int)(y-28)/33+first;
+        if(n<files.size() && n<first+count) {
+            long now=System.nanoTime();
+            if(selected==n && now-lastClick<360000000L)load(files.get(n));
+            selected=n;lastClick=now;
+        }
+        return true;
+    }
+    @Override boolean drag(double x,double y,int b,double dx,double dy) {
+        if(!scrolling)return false;scrollTo(y);return true;
+    }
+    @Override boolean release(double x,double y,int b) {scrolling=false;return false;}
+    @Override boolean key(int key,boolean press) {
+        if(!press||loading||files.isEmpty())return false;
+        if(key==com.mojang.blaze3d.platform.InputConstants.KEY_RETURN){load(files.get(selected));return true;}
+        if(key==com.mojang.blaze3d.platform.InputConstants.KEY_UP) selected=Math.max(0,selected-1);
+        else if(key==com.mojang.blaze3d.platform.InputConstants.KEY_DOWN) selected=Math.min(files.size()-1,selected+1);
+        else return false;
+        if(selected<first)page(selected);
+        else if(selected>=first+count)page(selected-count+1);
+        return true;
+    }
     private void load(Path path) {
-        if (McCam.active()) { status = "Сначала остановите запись"; return; }
-        loading = true;
-        status = "Загрузка чанков и игроков…";
-        rebuildWidgets();
-        CompletableFuture.supplyAsync(() -> {
-            try { return Scene.read(path); }
-            catch (IOException e) { throw new CompletionException(e); }
-        }).whenComplete((scene, error) -> minecraft.execute(() -> {
-            loading = false;
-            if (Platform.screen(minecraft) != this) return;
+        if (McCam.active() || loading) return;
+        loading=true;status="Загрузка сцены…";rebuildWidgets();
+        CompletableFuture.supplyAsync(()->{
+            try {return Scene.read(path);}
+            catch(IOException e) {throw new CompletionException(e);}
+        }).whenComplete((scene,error)->minecraft.execute(()->{
+            loading=false;
+            if(Platform.screen(minecraft)!=this)return;
             try {
-                if (error != null) throw new IOException(error.getCause() != null ? error.getCause() : error);
-                Project project = Project.load(path, scene);
-                ReplaySession session = ReplaySession.open(minecraft, path, scene, project);
-                Platform.open(minecraft, new ReplayScreen(session));
-            } catch (Exception e) {
-                status = "Ошибка открытия: " + e.getMessage();
-                McCam.LOG.error(status, e);
-                rebuildWidgets();
+                if(error!=null) throw new IOException(error);
+                status="Видео / MC-CAM";
+                Platform.open(minecraft,new ReplayScreen(ReplaySession.open(minecraft,path,scene,Project.load(path,scene))));
+            } catch(Exception e) {
+                status="Ошибка чтения проекта";
+                McCam.LOG.error(status,e);rebuildWidgets();
             }
         }));
     }
 
     @Override void paint() {
         background();
-        box(left, top, w, 186, PANEL, BORDER);
-        brand(left + 8, top + 9);
-        text("ПОВТОРЫ  ·  " + files.size(), left + 74, top + 10, ACCENT);
-        String pages = (page + 1) + " / " + Math.max(1, (files.size() + 4) / 5);
-        text(pages, left + w - font.width(pages) - 8, top + 10, MUTED);
-        line(left + 1, top + 26, w - 2, LINE);
-
-        int x = left + list + 16, span = w - list - 24;
-        if (!files.isEmpty()) {
-            int idx = page * 5;
-            if (mx >= left + 8 && mx <= left + 8 + list && my >= top + 34 && my < top + 149) {
-                idx = Math.min(files.size() - 1, idx + (my - top - 34) / 23);
+        fill(0,26,width,height-80,0xbf060606);
+        line(0,25,width,0xff121212);line(0,height-54,width,0xff111111);
+        center("Просмотр записей",9,PAPER);
+        if(files.isEmpty()||loading||status.startsWith("Ошибка")) center(status,height/2-12,loading?ACCENT:PAPER);
+        if(!files.isEmpty() && !loading) {
+            int n=Math.min(count,files.size()-first);
+            if(imagePage!=first || visibleCount!=covers.size()) {
+                imagePage=first;visibleCount=covers.size();atlas=new int[160*99*n];
+                for(int r=0;r<n;r++){
+                    int[] cover=covers.get(files.get(first+r));if(cover==null)continue;
+                    for(int j=0;j<90;j++)for(int i=0;i<160;i++)atlas[(r*99+4+j)*160+i]=cover[640*j+i*2];
+                }
+                image(atlas,160,99*n,left+3,28,53,33*n,true);
+            } else image(atlas,160,99*n,left+3,28,53,33*n,false);
+            for(int r=0;r<n;r++){
+                Path f=files.get(first+r);
+                int y=28+33*r;
+                if(first+r==selected)box(left,y,w,33,PAPER);
+                else if(mx>=left&&mx<left+w&&my>=y&&my<y+33)box(left,y,w,33,MUTED);
+                String date=labels.get(f);
+                String label=fit(date,w-72);
+                shadow(label,left+61,y+3,PAPER);
+                line(left+61,y+11,font.width(label),PAPER);
+                shadow(Files.isRegularFile(f.resolveSibling("Project.json"))?"Проект MC-CAM":"Запись MC-CAM",left+61,y+13,MUTED);
+                shadow(String.format(Locale.ROOT,"Game.mccam   %.2f MB",sizes.getOrDefault(f,0L)/1048576.),left+61,y+23,0xffaaaaaa);
+                String duration=durations.get(f);
+                if(duration!=null) {
+                    int tw=font.width(duration);fill(left+53-tw,y+20,tw+3,11,0xc5000000);
+                    shadow(duration,left+55-tw,y+22,PAPER);
+                }
             }
-            Path file = files.get(idx);
-            int[] img = covers.get(file);
-            int h = Math.min(98, span * 9 / 16);
-            box(x, top + 34, span, h, INK, LINE);
-            if (img != null) {
-                image(img, 320, 180, x + 1, top + 35, span - 2, h - 2, img != previous);
-                previous = img;
+            if(files.size()>count) {
+                int bar=height-84;
+                fill(left+w+3,28,6,bar,0xff000000);
+                int thumb=Math.max(9,bar*count/files.size());
+                bevel(left+w+3,28+first*(bar-thumb)/(files.size()-count),6,thumb,false,true);
             }
-            boolean hasProject = Files.isRegularFile(file.resolveSibling("Project.json"));
-            boolean hasVideo = Files.isRegularFile(file.resolveSibling("Video.mkv"));
-            String badge = (hasProject ? "ПРОЕКТ" : "ЗАПИСЬ") + (hasVideo ? " + MKV" : "");
-            text(badge, x, top + 40 + h, ACCENT);
-            String sz = sizes.getOrDefault(file, "");
-            if (!sz.isEmpty()) text(sz, x + span - font.width(sz), top + 40 + h, MUTED);
-            text(fit(file.getParent().getFileName().toString(), span), x, top + 52 + h, MUTED);
         }
-        center(status, top + 194, loading ? ACCENT : MUTED);
     }
-
-    @Override public void onClose() { Platform.open(minecraft, parent); }
+    @Override public void onClose() {Platform.open(minecraft,parent);}
 }

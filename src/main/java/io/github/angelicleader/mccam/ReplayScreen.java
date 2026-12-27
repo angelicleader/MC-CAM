@@ -28,13 +28,17 @@ final class ReplayScreen extends Panel {
     private int popup = -1; // -1 closed, 0 players, 1 markers, 2 blocks, 3 view
     private int selected, mark, blockPage;
     private int popX, popY, popW, popH;
-    private int barX, barY, barW, barH;
-    private int trackX, trackY, trackW, trackH;
+    private boolean pathPlay, menu, dialog;
+    private static final int GOLD=0xffffdd45, BORDER=0xff121212;
+    private long offset, span;
+    private int scrub, trackW;
+    private Key moving;
+    private Anchor movingTime;
     private double flySpeed = 0.012;
     private long clock, saveAt, noticeUntil;
     private String notice = "", search = "", pinName = "";
     private EditBox field;
-    private Button playBtn, speedBtn, modeBtn, pathBtn, hudBtn;
+
     private PreviewAudio audio;
     private ReplayExporter export;
     private List<ReplaySession.BlockChoice> filtered = List.of();
@@ -60,6 +64,7 @@ final class ReplayScreen extends Panel {
 
     private boolean save() {
         saveAt = 0;
+        p.cursor = session.output;
         p.camera = session.currentKey(session.ms);
         try { p.save(file); return true; }
         catch (Exception e) {
@@ -71,50 +76,42 @@ final class ReplayScreen extends Panel {
 
     private boolean exporting() { return export != null && !export.done; }
 
-    private int at(long t) {
-        return trackX + (int) Math.round((double) Math.clamp(t, 0, Math.max(1, scene.duration)) / Math.max(1, scene.duration) * trackW);
-    }
-
-    private long msFromX(double x) {
-        return Math.round(Math.clamp((x - trackX) / Math.max(1, trackW), 0.0, 1.0) * scene.duration);
-    }
-
+    private long end() { return Math.max(1, scene.duration); }
+    private int upper(long ms) { return 126 + (int)Math.round(ms * (width-137.0) / end()); }
+    private int lower(long ms) { return 99 + (int)Math.clamp(Math.round((ms-offset)*(double)trackW/span),-5000,5000); }
+    private long atX(double x) { return offset+Math.round(Math.clamp((x-99)/trackW,0.0,1.0)*span); }
     private void seek(long value) {
         session.applyAt(value, true);
         if (!scrubbing) resetAudio();
     }
-
+    private void seekPath(long value) {
+        session.output = Math.clamp(value,0L,scene.duration);
+        p.path = !p.keys.isEmpty();
+        if (p.path) p.follow=false;
+        seek(p.source(session.output,scene.duration));
+    }
     private void resetAudio() {
         if (audio != null) { audio.close(); audio = null; }
         if (playing && p.sound && !scene.sounds.isEmpty() && !exporting()) {
-            audio = new PreviewAudio(scene, session.ms);
+            audio = new PreviewAudio(scene,pathPlay?p.timedAudio(scene):scene.sounds,pathPlay?session.output:session.ms);
         }
     }
-
-    private void togglePlay() {
+    private void togglePlay() { play(false); }
+    private void play(boolean path) {
         if (exporting()) return;
-        if (!playing && session.ms >= scene.duration) session.applyAt(0, true);
-        playing = !playing;
-        clock = System.nanoTime();
-        resetAudio();
-        if (playBtn != null) playBtn.setMessage(Component.literal(playing ? "⏸" : "▶"));
-    }
-
-    private void cycleSpeed() {
-        int next = 0;
-        for (int i = 0; i < SPEEDS.length; i++) {
-            if (Math.abs(SPEEDS[i] - p.speed) < 0.02f) { next = (i + 1) % SPEEDS.length; break; }
+        if (playing) {
+            playing=false;
+            resetAudio();
+            if (pathPlay==path) return;
         }
-        p.speed = SPEEDS[next];
-        if (speedBtn != null) speedBtn.setMessage(Component.literal(speedText()));
-        markDirty();
+        pathPlay=path;
+        if (path) seekPath(session.output<p.in||session.output>=p.out?p.in:session.output);
+        else if(session.ms>=scene.duration) seek(0);
+        playing=true;
+        clock=System.nanoTime();
+        resetAudio();
     }
-
-    private String speedText() {
-        return p.speed == (int) p.speed ? ((int) p.speed) + "x" : String.format(Locale.ROOT, "%.2gx", p.speed);
-    }
-
-    private String modeText() { return p.path ? "Путь" : p.follow ? "Игрок" : "Камера"; }
+    private void stop() { if (playing) play(pathPlay); }
 
     private void switchMode() {
         if (p.follow && !p.path) session.orbitSelected();
@@ -125,32 +122,29 @@ final class ReplayScreen extends Panel {
     }
 
     private void addKey() {
-        p.key(session.currentKey(session.ms));
-        note("Ключ камеры · " + stamp(session.ms));
+        long t=session.output;
+        if(!p.keys.removeIf(k->k.ms()==t)) p.key(session.currentKey(t));
+        if(p.keys.isEmpty()) p.path=false;
         markDirty();
-        rebuildWidgets();
     }
-
-    private void togglePath() {
-        if (p.keys.isEmpty()) { note("Сначала добавьте ключ (K)"); return; }
-        p.path = !p.path;
-        if (p.path) p.follow = false;
-        session.applyAt(session.ms, true);
+    private void addTime() {
+        long t=session.output;
+        if(!p.anchors.removeIf(k->k.ms()==t) && !p.anchor(t,session.ms))
+            note("Время записи не может идти назад");
         markDirty();
-        rebuildWidgets();
     }
-
     private void jumpKey(boolean next) {
         if (p.keys.isEmpty()) return;
         Key target = next ? p.keys.getFirst() : p.keys.getLast();
         for (Key k : p.keys) {
-            if (next && k.ms() > session.ms) { target = k; break; }
-            if (!next && k.ms() < session.ms) target = k;
+            if (next && k.ms() > session.output) { target = k; break; }
+            if (!next && k.ms() < session.output) target = k;
         }
         p.follow = false;
         p.path = true;
         session.setCamera(target);
-        seek(target.ms());
+        seekPath(target.ms());
+        reveal();
     }
 
     private void addPin(Cell pos) {
@@ -188,7 +182,6 @@ final class ReplayScreen extends Panel {
         p.hud = !p.hud;
         Platform.hidden(minecraft, !p.hud);
         markDirty();
-        if (hudBtn != null) hudBtn.setMessage(Component.literal(p.hud ? "HUD ✓" : "HUD"));
     }
 
     private void startExport() {
@@ -196,9 +189,10 @@ final class ReplayScreen extends Panel {
             export.cancel();
             return;
         }
-        if (playing) togglePlay();
+        stop();
         if (!save()) return;
         try {
+            dialog=false;
             export = new ReplayExporter(minecraft, session, Settings.Option.EXPORT.value);
             McCam.setExporter(export);
             popup = -1;
@@ -235,92 +229,72 @@ final class ReplayScreen extends Panel {
         return addRenderableWidget(box);
     }
 
+    @Override String symbol(Button b,String icon) {
+        return switch(icon) {
+            case "play" -> playing&&!pathPlay?"pause":icon;
+            case "path" -> playing&&pathPlay?"pause":icon;
+            case "key" -> p.keys.stream().anyMatch(k->k.ms()==session.output)?"delete":icon;
+            case "time" -> p.anchors.stream().anyMatch(k->k.ms()==session.output)?"unset":icon;
+            default -> icon;
+        };
+    }
+
+    private void showRender(boolean show) {
+        stop();
+        held.clear();
+        dialog=show;
+        popup=-1;
+        rebuildWidgets();
+    }
+
     @Override protected void init() {
-        clock = System.nanoTime();
-        field = null;
+        clock=System.nanoTime();
+        field=null;
         blockRows.clear();
-
-        // Bottom ReplayMod dual timeline dock geometry.
-        barX = 6;
-        barW = Math.max(200, width - 12);
-        barH = 44;
-        barY = height - barH - 5;
-        trackX = barX + 8;
-        trackW = Math.max(100, barW - 16);
-        trackY = barY + 21;
-        trackH = 18;
-
-        if (hideUi || exporting()) return;
-
-        // Top centered ReplayMod toolbar.
-        int toolH = 19;
-        int toolY = 6;
-        int[] widths = {22, 34, 48, 46, 38, 46, 42, 42, 34, 62, 38};
-        int gap = 2;
-        int totalW = gap * (widths.length - 1);
-        for (int bw : widths) totalW += bw;
-        if (totalW > width - 12) {
-            float scale = (float) (width - 12) / totalW;
-            totalW = gap * (widths.length - 1);
-            for (int i = 0; i < widths.length; i++) {
-                widths[i] = Math.max(20, (int) (widths[i] * scale));
-                totalW += widths[i];
-            }
-        }
-        int cx = (width - totalW) / 2;
-        int i = 0;
-
-        playBtn = hint(primary(button(cx, toolY, widths[i], toolH, playing ? "⏸" : "▶", this::togglePlay)), "Старт / Пауза · P");
-        cx += widths[i++] + gap;
-        speedBtn = hint(button(cx, toolY, widths[i], toolH, speedText(), this::cycleSpeed), "Скорость воспроизведения");
-        cx += widths[i++] + gap;
-        modeBtn = hint(button(cx, toolY, widths[i], toolH, modeText(), this::switchMode), "Режим камеры · F");
-        cx += widths[i++] + gap;
-        hint(button(cx, toolY, widths[i], toolH, "+ Ключ", this::addKey), "Добавить ключ камеры · K");
-        cx += widths[i++] + gap;
-        pathBtn = hint(tab(button(cx, toolY, widths[i], toolH, "Путь", this::togglePath), p.path), "Включить плавный пролёт по ключам");
-        pathBtn.active = !p.keys.isEmpty();
-        cx += widths[i++] + gap;
-
-        for (int k = 0; k < 4; k++) {
-            int tabIdx = k;
-            tab(button(cx, toolY, widths[i], toolH, POPUPS[k], () -> {
-                popup = popup == tabIdx ? -1 : tabIdx;
-                held.clear();
+        trackW=width-121;
+        if(span==0) span=end();
+        if(hideUi || exporting()) return;
+        if(dialog) {
+            int x=width/2-110,y=height/2-82;
+            button(x,y+24,220,Settings.Option.EXPORT.text(),()->{
+                Settings.Option.EXPORT.next();
+                try {Settings.save();} catch(Exception e) {note("Ошибка записи настроек");}
                 rebuildWidgets();
-            }), popup == k);
-            cx += widths[i++] + gap;
+            });
+            button(x,y+48,108,p.sound?"Звук включён":"Без звука",()->{p.sound=!p.sound;markDirty();rebuildWidgets();});
+            button(x+112,y+48,108,p.hud?"С HUD":"Без HUD",()->{toggleHud();rebuildWidgets();});
+            button(x,y+72,108,"От "+stamp(p.in),()->{p.in=Math.min(session.output,Math.max(0,p.out-1));markDirty();rebuildWidgets();});
+            button(x+112,y+72,108,"До "+stamp(p.out),()->{if(session.output>p.in)p.out=session.output;markDirty();rebuildWidgets();});
+            button(x,y+96,108,"Вся запись",()->{p.in=0;p.out=scene.duration;markDirty();rebuildWidgets();});
+            button(x+112,y+96,108,p.path?"Путь камеры":"Текущий вид",()->{
+                if(p.keys.isEmpty()){note("Добавьте ключ камеры");return;}
+                p.path=!p.path;session.applyAt(session.ms,true);markDirty();rebuildWidgets();
+            });
+            button(x,y+136,108,"Начать рендер",this::startExport);
+            button(x+112,y+136,108,"Отмена",()->showRender(false));
+            return;
         }
-
-        hint(record(button(cx, toolY, widths[i], toolH, "● Экспорт", this::startExport)), "Экспорт видео на GPU в MKV");
-        cx += widths[i++] + gap;
-        hint(button(cx, toolY, widths[i], toolH, "Выход", this::onClose), "Вернуться в библиотеку");
-
-        // Bottom dock right-side mini controls.
-        int by = barY + 3;
-        int bx = barX + barW - 6;
-        bx -= 22;
-        hint(button(bx, by, 22, 15, "H", () -> { hideUi = true; rebuildWidgets(); }), "Скрыть весь интерфейс · H");
-        bx -= 38;
-        hudBtn = hint(tab(button(bx, by, 36, 15, p.hud ? "HUD ✓" : "HUD", this::toggleHud), p.hud), "Показать/скрыть интерфейс игры · F1");
-        bx -= 38;
-        hint(button(bx, by, 36, 15, "Сброс", () -> { p.in = 0; p.out = scene.duration; markDirty(); }), "Сбросить диапазон экспорта");
-        bx -= 42;
-        hint(button(bx, by, 40, 15, "Выход", () -> { if (session.ms > p.in) p.out = session.ms; markDirty(); }), "Конец экспорта [Out]");
-        bx -= 36;
-        hint(button(bx, by, 34, 15, "Вход", () -> { p.in = Math.min(session.ms, Math.max(0, p.out - 1)); markDirty(); }), "Начало экспорта [In]");
-        bx -= 30;
-        hint(button(bx, by, 28, 15, "+5с", () -> seek(session.ms + 5000)), "Вперёд на 5 сек.");
-        bx -= 30;
-        hint(button(bx, by, 28, 15, "−5с", () -> seek(session.ms - 5000)), "Назад на 5 сек.");
-
+        icon(8,8,"Запись","play","Запись · пуск / пауза (P)",this::togglePlay);
+        icon(8,38,"Воспроизвести путь","path","Воспроизвести путь камеры",()->play(true));
+        icon(30,38,"Экспорт","render","Настройки рендера",()->showRender(true));
+        icon(52,38,"Ключ камеры","key","Добавить или убрать ключ камеры (K)",this::addKey);
+        icon(74,38,"Ключ времени","time","Привязать время записи (T)",this::addTime);
+        button(width-17,38,10,9,"+",()->zoom(true,session.output));
+        button(width-17,48,10,9,"-",()->zoom(false,session.output));
+        icon(4,height-22,"Инструменты","menu","Инструменты и выход",()->{menu=!menu;popup=-1;rebuildWidgets();});
+        if(!menu) return;
+        icon(25,height-22,"Камера","camera","Свободная камера / игрок (F)",this::switchMode);
+        int size=Math.min(62,(width-48)/5);
+        for(int i=0;i<4;i++) {
+            int n=i;
+            tab(button(46+i*size,height-22,size-2,18,POPUPS[i],()->{popup=popup==n?-1:n;rebuildWidgets();}),popup==i);
+        }
+        button(46+4*size,height-22,size-2,18,"Выход",this::exit);
         if (popup < 0) return;
-
-        // Floating popup panel (top-right).
-        popW = Math.clamp(width / 3, 132, 168);
-        popX = width - popW - 8;
-        popY = toolY + toolH + 8;
-        switch (popup) {
+        popW=Math.clamp(width/3,140,176);
+        popX=width-popW-8;
+        popY=popup==3?Math.min(68,height-198):68;
+        switch(popup) {
             case 0 -> playersPopup();
             case 1 -> markersPopup();
             case 2 -> blocksPopup();
@@ -385,7 +359,7 @@ final class ReplayScreen extends Panel {
     }
 
     private void blocksPopup() {
-        int rows = Math.clamp((barY - popY - 90) / 18, 3, 8);
+        int rows = Math.clamp((height - popY - 108) / 18, 2, 8);
         popH = 22 + (rows + 3) * 18 + 6;
         field = popInput(search, "Поиск блока / ID");
         field.setResponder(s -> { search = s; blockPage = 0; updateBlockRows(); });
@@ -419,7 +393,7 @@ final class ReplayScreen extends Panel {
     }
 
     private void viewPopup() {
-        popH = 22 + 9 * 18 + 6;
+        
         popRow(0, "Время · " + new String[]{"Авто", "День", "Закат", "Ночь"}[p.time], () -> {
             p.time = (p.time + 1) % 4;
             session.applyAt(session.ms, true);
@@ -446,10 +420,7 @@ final class ReplayScreen extends Panel {
             session.applyAt(session.ms, true);
         });
         popRow(7, p.markers ? "Метки · вкл" : "Метки · выкл", () -> p.markers = !p.markers);
-        hint(popRow(8, "Экспорт: " + Settings.Option.EXPORT.choices[Settings.Option.EXPORT.value], () -> {
-            Settings.Option.EXPORT.next();
-            try { Settings.save(); } catch (Exception e) { note("Ошибка сохранения профиля"); }
-        }), "Разрешение и FPS при экспорте");
+        popH=22+8*18+6;
     }
 
     private void undo(boolean forward) {
@@ -463,11 +434,28 @@ final class ReplayScreen extends Panel {
     }
 
     private boolean insideDock(double x, double y) {
-        return !hideUi && y >= barY && y <= barY + barH && x >= barX && x <= barX + barW;
+        return !hideUi && y>=height-24 && x<(menu?360:45);
     }
-
-    private boolean insideToolbar(double x, double y) {
-        return !hideUi && y >= 0 && y <= 28;
+    private boolean insideToolbar(double x,double y) { return !hideUi&&y<=65; }
+    private void reveal() {
+        if(session.output<offset||session.output>offset+span)
+            offset=Math.clamp(session.output-span/3,0L,end()-span);
+    }
+    private void zoom(boolean in,long time) {
+        long next=Math.clamp(in?span/2:span*2,Math.min(end(),500L),end());
+        offset=Math.clamp(time-Math.round((time-offset)*(double)next/span),0L,end()-next);
+        span=next;
+    }
+    private void scrubTo(double x) {
+        switch(scrub) {
+            case 1 -> seek(Math.round(Math.clamp((x-126)/(width-137.0),0.0,1.0)*end()));
+            case 2 -> seekPath(atX(x));
+            case 3 -> {
+                p.speed=SPEEDS[(int)Math.round(Math.clamp((x-34)/82,0.0,1.0)*(SPEEDS.length-1))];
+                markDirty();
+            }
+            case 4 -> offset=Math.clamp(Math.round((x-99)/trackW*end())-span/2,0L,end()-span);
+        }
     }
 
     @Override boolean key(int code, boolean press) {
@@ -478,6 +466,7 @@ final class ReplayScreen extends Panel {
             }
             return true;
         }
+        if(dialog) return false;
         if (field != null && field.isFocused()) {
             held.clear();
             return false;
@@ -487,6 +476,7 @@ final class ReplayScreen extends Panel {
                 case KEY_H -> { hideUi = !hideUi; rebuildWidgets(); return true; }
                 case KEY_F1 -> { toggleHud(); return true; }
                 case KEY_F -> { switchMode(); return true; }
+                case KEY_T -> { addTime(); return true; }
                 case KEY_K -> { addKey(); return true; }
                 case KEY_M -> { addPin(null); return true; }
                 case KEY_P -> { togglePlay(); return true; }
@@ -496,7 +486,7 @@ final class ReplayScreen extends Panel {
                 case KEY_RBRACKET -> { jumpKey(true); return true; }
                 case KEY_DELETE -> {
                     if (!p.keys.isEmpty()) {
-                        p.keys.removeIf(k -> Math.abs(k.ms() - session.ms) < 50);
+                        p.keys.removeIf(k -> Math.abs(k.ms() - session.output) < 50);
                         markDirty();
                         rebuildWidgets();
                         return true;
@@ -518,39 +508,30 @@ final class ReplayScreen extends Panel {
     @Override boolean click(double x, double y, int b) {
         if (exporting()) return true;
         if (field != null && !field.isMouseOver(x, y)) field.setFocused(false);
-        if (!hideUi && x >= trackX && x <= trackX + trackW && y >= trackY && y <= trackY + trackH) {
-            if (b == MOUSE_BUTTON_RIGHT && y < trackY + trackH / 2.0) {
-                if (p.keys.removeIf(k -> Math.abs(x - at(k.ms())) <= 4)) {
-                    note("Ключ удалён");
-                    markDirty();
-                    rebuildWidgets();
-                    return true;
+        if(dialog) return false;
+        if(!hideUi && y>=8 && y<=65) {
+            if(y<=26 && x>=30 && x<=120) scrub=3;
+            else if(y<=26 && x>=124 && x<width-8) scrub=1;
+            else if(y>=37 && x>=98 && x<width-19) scrub=y<=56?2:4;
+            else return false;
+            if(scrub!=3 && scrub!=4)stop();
+            scrubbing=true;
+            if(scrub==2) {
+                if(y<=46) {
+                    for(Anchor k:p.anchors) if(Math.abs(x-lower(k.ms()))<=4) {
+                        if(b==MOUSE_BUTTON_LEFT) movingTime=k;
+                        seekPath(k.ms()); return true;
+                    }
+                } else for(Key k:p.keys) if(Math.abs(x-lower(k.ms()))<=4) {
+                    if(b==MOUSE_BUTTON_LEFT) moving=k;
+                    seekPath(k.ms()); return true;
+                }
+            } else if(scrub==1) {
+                for(Pin pin:p.pins) if(Math.abs(x-upper(pin.ms()))<=3) {
+                    seek(pin.ms());return true;
                 }
             }
-            if (playing) togglePlay();
-            // Snap to clicked keyframe diamond.
-            if (y < trackY + trackH / 2.0) {
-                for (Key k : p.keys) {
-                    if (Math.abs(x - at(k.ms())) <= 4) {
-                        p.follow = false;
-                        p.path = true;
-                        session.setCamera(k);
-                        seek(k.ms());
-                        return true;
-                    }
-                }
-            } else {
-                for (int i = 0; i < p.pins.size(); i++) {
-                    if (Math.abs(x - at(p.pins.get(i).ms())) <= 4) {
-                        mark = i;
-                        seek(p.pins.get(i).ms());
-                        return true;
-                    }
-                }
-            }
-            scrubbing = true;
-            seek(msFromX(x));
-            return true;
+            scrubTo(x);return true;
         }
         if (insideDock(x, y) || insidePopup(x, y) || insideToolbar(x, y)) return false;
         pressed = true;
@@ -561,7 +542,7 @@ final class ReplayScreen extends Panel {
     @Override boolean drag(double x, double y, int b, double dx, double dy) {
         if (exporting()) return true;
         if (scrubbing) {
-            seek(msFromX(x));
+            scrubTo(x);
             return true;
         }
         if (!pressed) return false;
@@ -574,8 +555,21 @@ final class ReplayScreen extends Panel {
 
     @Override boolean release(double x, double y, int b) {
         if (scrubbing) {
-            scrubbing = false;
-            resetAudio();
+            if(moving!=null && moving.ms()!=session.output) {
+                if(p.keys.stream().noneMatch(k->k.ms()==session.output)) {
+                    p.keys.remove(moving);
+                    p.key(new Key(session.output,moving.x(),moving.y(),moving.z(),moving.yaw(),moving.pitch(),moving.fov()));
+                } else note("На этом месте уже есть ключ");
+            }
+            if(movingTime!=null && movingTime.ms()!=session.output) {
+                p.anchors.remove(movingTime);
+                if(p.anchors.stream().anyMatch(a->a.ms()==session.output)||!p.anchor(session.output,movingTime.source())) {
+                    p.anchors.add(movingTime);p.sort();note("Нельзя переместить ключ времени");
+                }
+            }
+            if(movingTime!=null||moving!=null)seekPath(session.output);
+            movingTime=null;moving=null;
+            scrubbing=false;markDirty();resetAudio();
             return true;
         }
         if (!pressed) return false;
@@ -606,6 +600,8 @@ final class ReplayScreen extends Panel {
     }
 
     @Override boolean scroll(double x, double y, double delta) {
+        if(dialog) return true;
+        if(!hideUi && y>=38 && y<=65 && x>=98) { zoom(delta>0,atX(x));return true; }
         if (exporting() || insidePopup(x, y) || insideDock(x, y)) return false;
         if (Platform.ctrlDown(minecraft)) {
             p.fov = Math.clamp(p.fov + (delta > 0 ? -4 : 4), 35, 110);
@@ -617,13 +613,6 @@ final class ReplayScreen extends Panel {
             note(String.format(Locale.ROOT, "Скорость полёта · %.1fx", flySpeed / 0.012));
         }
         return true;
-    }
-
-    private void diamond(int cx, int cy, int r, int color) {
-        for (int dy = -r; dy <= r; dy++) {
-            int span = r - Math.abs(dy);
-            fill(cx - span, cy + dy, span * 2 + 1, 1, color);
-        }
     }
 
     private String popupTitle() {
@@ -655,13 +644,15 @@ final class ReplayScreen extends Panel {
 
         boolean changed = false;
         if (playing) {
-            long nextMs = Math.min(scene.duration, session.ms + Math.round(delta * p.speed));
-            if (nextMs != session.ms) {
-                session.ms = nextMs;
-                changed = true;
-            }
-            if (audio != null) audio.sync(session.ms);
-            if (session.ms >= scene.duration) togglePlay();
+            long step=Math.round(delta*p.speed);
+            if(pathPlay) {
+                session.output=Math.min(p.out,session.output+step);
+                session.ms=p.source(session.output,scene.duration);
+                reveal();
+            } else session.ms=Math.min(scene.duration,session.ms+step);
+            changed=true;
+            if(audio!=null) audio.sync(pathPlay?session.output:session.ms);
+            if(pathPlay?session.output>=p.out:session.ms>=scene.duration) stop();
         }
         if (!held.isEmpty() && (field == null || !field.isFocused())) {
             double d = delta * flySpeed;
@@ -676,7 +667,7 @@ final class ReplayScreen extends Panel {
         }
         if (changed) {
             session.applyAt(session.ms, false);
-            if (modeBtn != null) modeBtn.setMessage(Component.literal(modeText()));
+
         }
         if (saveAt > 0 && now > saveAt) save();
 
@@ -686,7 +677,7 @@ final class ReplayScreen extends Panel {
                 if (pin.pos() == null) continue;
                 Cell c = pin.pos();
                 int[] pt = session.project(c.x() + 0.5, c.y() + 1.2, c.z() + 0.5, width, height);
-                if (pt == null || pt[0] < 4 || pt[0] >= width - 4 || pt[1] < 30 || pt[1] >= barY - 4) continue;
+                if (pt == null || pt[0] < 4 || pt[0] >= width - 4 || pt[1] < 78 || pt[1] >= height - 24) continue;
                 int tw = font.width(pin.label());
                 box(pt[0] - tw / 2 - 4, pt[1] - 11, tw + 8, 12, 0xb80e1016, GOLD);
                 centered(pin.label(), pt[0], pt[1] - 9, GOLD);
@@ -702,78 +693,71 @@ final class ReplayScreen extends Panel {
             line(popX + 1, popY + 18, popW - 2, LINE);
         }
 
-        // Bottom ReplayMod dual timeline dock.
-        box(barX, barY, barW, barH, GLASS, BORDER);
-        String timeStr = stamp(session.ms) + " / " + stamp(scene.duration);
-        text(timeStr, barX + 8, barY + 6, PAPER);
+        if(dialog) {
+            fill(0,0,width,height,0x99000000);
+            box(width/2-118,height/2-88,236,170,0xff48484a,INK);
+            center("Рендер видео",height/2-75,PAPER);
+            center("MKV  ·  "+stamp(p.out-p.in),height/2+40,MUTED);
+        } else tracks();
+        if(now<noticeUntil)tip(notice,width/2,height-42);
+    }
 
-        String info = now < noticeUntil ? notice
-                : (popup == 2 ? "ЛКМ убрать · ПКМ поставить · СКМ взять"
-                : popup == 1 ? "ЛКМ на блоке · M на шкале"
-                : "FOV " + session.fov + "° · Ключи " + p.keys.size() + " · Чанки " + scene.chunkCount());
-        int infoX = barX + 12 + font.width(timeStr);
-        int infoMaxW = Math.max(0, barW - 260 - font.width(timeStr));
-        if (infoMaxW > 40) {
-            text(fit(info, infoMaxW), infoX, barY + 6, now < noticeUntil ? ACCENT : MUTED);
+    private void cursor(int x,int y) {
+        fill(x,y+1,1,16,GOLD);
+        line(x-2,y+1,5,GOLD);
+    }
+
+    private void tracks() {
+        box(30,8,90,18,0xb0000000,INK);
+        int n=0;
+        while(n<SPEEDS.length-1 && SPEEDS[n]<p.speed) n++;
+        bevel(31+81*n/(SPEEDS.length-1),9,7,16,false,true);
+        centered("Скорость "+p.speed+"x",75,13,PAPER);
+        box(124,8,width-132,18,0x98000000,INK);
+        line(125,9,width-134,0xff707070);
+        for(Pin pin:p.pins)diamond(upper(pin.ms()),20,3,GOLD);
+        cursor(upper(session.ms),8);
+
+        box(97,38,trackW+5,18,0x98000000,INK);
+        line(98,39,trackW+3,0xff777777);
+        long step=100;
+        for(long scale=100;step*trackW/(double)span<53;scale*=10) {
+            step=scale*2;
+            if(step*trackW/(double)span<53)step=scale*5;
+            if(step*trackW/(double)span<53)step=scale*10;
         }
-
-        // Timeline track background & divider between camera-keyframe lane and marker lane.
-        box(trackX, trackY, trackW, trackH, 0xc0090b10, LINE);
-        int midY = trackY + trackH / 2;
-        line(trackX + 1, midY, trackW - 2, 0x24ffffff);
-
-        // Export range highlight.
-        int inX = at(p.in), outX = at(p.out);
-        fill(inX, trackY + 1, Math.max(1, outX - inX), trackH - 2, 0x3545c97a);
-        fill(inX, trackY + 1, 1, trackH - 2, GREEN);
-        fill(outX, trackY + 1, 1, trackH - 2, GREEN);
-
-        // Subtle second ticks.
-        long stepMs = scene.duration > 300_000 ? 30_000 : scene.duration > 60_000 ? 10_000 : scene.duration > 15_000 ? 5_000 : 1_000;
-        for (long t = stepMs; t < scene.duration; t += stepMs) {
-            fill(at(t), trackY + 1, 1, 3, 0x40ffffff);
-            fill(at(t), trackY + trackH - 4, 1, 3, 0x40ffffff);
-        }
-
-        // Played progress bar.
-        int headX = at(session.ms);
-        fill(trackX + 1, midY, Math.max(0, headX - trackX - 1), 1, ACCENT);
-
-        // Camera keyframes (top lane cyan diamonds — ReplayMod signature!).
-        for (Key k : p.keys) diamond(at(k.ms()), trackY + 5, 3, ACCENT);
-
-        // Markers (bottom lane gold diamonds — ReplayMod signature!).
-        for (Pin pin : p.pins) diamond(at(pin.ms()), trackY + 13, 3, GOLD);
-
-        // Crisp white playhead needle.
-        fill(headX - 1, trackY - 2, 2, trackH + 4, PAPER);
-
-        // Hover timestamp & marker tooltip above timeline.
-        if (mx >= trackX && mx <= trackX + trackW && my >= trackY - 2 && my <= trackY + trackH + 2) {
-            long hoverMs = msFromX(mx);
-            String label = stamp(hoverMs);
-            int color = PAPER;
-            if (my < midY) {
-                for (Key k : p.keys) {
-                    if (Math.abs(mx - at(k.ms())) <= 4) {
-                        label = "Ключ · " + stamp(k.ms()) + " (ПКМ удал.)";
-                        color = ACCENT;
-                        break;
-                    }
-                }
-            } else {
-                for (Pin pin : p.pins) {
-                    if (Math.abs(mx - at(pin.ms())) <= 4) {
-                        label = pin.label() + " · " + stamp(pin.ms());
-                        color = GOLD;
-                        break;
-                    }
-                }
+        long tick=step/5;
+        for(long t=(offset+tick-1)/tick*tick;t<=offset+span;t+=tick) {
+            int x=lower(t);
+            boolean major=t%step==0;
+            fill(x,40,1,major?7:3,major?PAPER:MUTED);
+            if(major) {
+                String label=step<1000?stamp(t):String.format(Locale.ROOT,"%02d:%02d",t/60000,t/1000%60);
+                centered(label,Math.clamp(x,98,width-font.width(label)/2-4),29,PAPER);
             }
-            int span = font.width(label) + 10;
-            int tx = Math.clamp(mx - span / 2, 4, Math.max(4, width - span - 4));
-            box(tx, barY - 17, span, 14, 0xe6090b10, BORDER);
-            text(label, tx + 5, barY - 14, color);
+        }
+        for(Anchor k:p.anchors) {
+            int x=lower(k.ms());
+            if(x<99||x>99+trackW)continue;
+            for(int i=-2;i<=2;i++)line(x-Math.abs(i),44+i,1+Math.abs(i)*2,ACCENT);
+        }
+        for(Key k:p.keys) {
+            int x=lower(k.ms());
+            if(x<99||x>99+trackW)continue;
+            diamond(x,51,4,INK);diamond(x,51,3,k==moving?PAPER:0xff68ff65);
+        }
+        if(session.output>=offset && session.output<=offset+span) cursor(lower(session.output),38);
+        box(97,58,trackW+5,7,0xb5000000,INK);
+        int thumb=Math.max(6,(int)Math.round(trackW*span/(double)end()));
+        int start=span==end()?0:(int)Math.round(offset*(double)(trackW-thumb)/(end()-span));
+        bevel(98+start,59,thumb+2,5,false,true);
+        if(mx>=124&&mx<=width-8&&my>=8&&my<=26) {
+            String label=stamp(Math.round(Math.clamp((mx-126)/(width-137.0),0.,1.)*end()));
+            for(Pin pin:p.pins)if(Math.abs(mx-upper(pin.ms()))<=3)label=pin.label()+" · "+stamp(pin.ms());
+            tip(label,mx,27);
+        } else if(mx>=98&&mx<=width-19&&my>=38&&my<=56) {
+            long t=atX(mx);
+            tip(stamp(t)+" → "+stamp(p.source(t,scene.duration)),mx,67);
         }
     }
 
@@ -792,6 +776,14 @@ final class ReplayScreen extends Panel {
     }
 
     @Override public void onClose() {
+        if(dialog) {showRender(false);return;}
+        if(hideUi) {hideUi=false;rebuildWidgets();return;}
+        if(popup>=0) {popup=-1;rebuildWidgets();return;}
+        if(menu) {menu=false;rebuildWidgets();return;}
+        exit();
+    }
+
+    private void exit() {
         if (exporting()) {
             export.cancel();
             note("Отмена экспорта…");

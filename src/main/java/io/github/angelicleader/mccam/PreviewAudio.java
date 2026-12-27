@@ -7,14 +7,14 @@ final class PreviewAudio implements AutoCloseable {
     private volatile boolean closed;
     private volatile long playhead;
     private final Thread worker;
-    PreviewAudio(Scene scene,long start) {
+    PreviewAudio(Scene scene,java.util.List<Mixer.Sound> sounds,long start) {
         playhead=start;
         worker=Thread.ofPlatform().name("MC-CAM preview sound").daemon(true).start(()->{
             try(var line=AudioSystem.getSourceDataLine(new AudioFormat(Mixer.RATE,16,2,true,false))) {
                 line.open(new AudioFormat(Mixer.RATE,16,2,true,false),19200);
                 line.start();
                 Mixer mixer=new Mixer(Effects::decode);
-                mixer.range(scene.sounds,start,scene.duration);
+                mixer.range(sounds,start,scene.duration);
                 long pos=0;
                 while(!closed && pos+start<scene.duration) {
                     if(pos+start>playhead+70) { Thread.sleep(6);continue; }

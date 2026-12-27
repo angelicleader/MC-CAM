@@ -8,6 +8,9 @@ import static io.github.angelicleader.mccam.Scene.*;
 
 /** Non-destructive sidecar. A failed write never replaces a previously saved edit. */
 final class Project {
+    long cursor;
+    record Anchor(long ms, long source) {}
+    List<Anchor> anchors = new ArrayList<>();
     record Pin(long ms, Cell pos, String label) {}
     record Key(long ms, double x, double y, double z, float yaw, float pitch, int fov) {}
     record Edit(Cell pos, String state) {}
@@ -41,6 +44,7 @@ final class Project {
                 p = JSON.fromJson(r, Project.class);
                 if (p == null) throw new IOException("Пустой проект");
                 if (p.pins == null) p.pins = new ArrayList<>();
+                if (p.anchors == null) p.anchors = new ArrayList<>();
                 if (p.keys == null) p.keys = new ArrayList<>();
                 if (p.blocks == null) p.blocks = new ArrayList<>();
                 if (p.hidden == null) p.hidden = new HashSet<>();
@@ -89,7 +93,40 @@ final class Project {
         else modifications.put(op.pos, op.state);
     }
 
+    long source(long output,long end) {
+        long a=0,b=0;
+        for(var point:anchors) {
+            if(output==point.ms) return point.source;
+            if(output<point.ms) return b+Math.round((double)(output-a)*(point.source-b)/(point.ms-a));
+            a=point.ms;b=point.source;
+        }
+        return end<=a?b:b+Math.round((double)(output-a)*(end-b)/(end-a));
+    }
+    boolean anchor(long t,long source) {
+        for(var k:anchors) if((k.ms<t && k.source>source) || (k.ms>t && k.source<source)) return false;
+        anchors.removeIf(k->k.ms==t);
+        anchors.add(new Anchor(t,source));sort();return true;
+    }
+    List<Mixer.Sound> timedAudio(Scene data) {
+        if(anchors.isEmpty())return data.sounds;
+        List<Mixer.Sound> events=new ArrayList<>();
+        long a=0,b=0;
+        int n=0;
+        for(int i=0;i<=anchors.size();i++) {
+            Anchor to=i<anchors.size()?anchors.get(i):new Anchor(data.duration,data.duration);
+            while(n<data.sounds.size() && data.sounds.get(n).ms()<to.source) {
+                var s=data.sounds.get(n++);
+                if(to.source>b && to.ms>a && s.ms()>=b) {
+                    long t=a+Math.round((double)(s.ms()-b)*(to.ms-a)/(to.source-b));
+                    events.add(new Mixer.Sound(t,s.path(),s.pitch(),s.left(),s.right()));
+                }
+            }
+            a=to.ms;b=to.source;
+        }
+        return events;
+    }
     void sort() {
+        anchors.sort(Comparator.comparingLong(Anchor::ms));
         keys.sort(Comparator.comparingLong(Key::ms));
         pins.sort(Comparator.comparingLong(Pin::ms));
     }

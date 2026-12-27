@@ -15,7 +15,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.biome.Biome;
@@ -32,7 +31,6 @@ import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Supplier;
 import static io.github.angelicleader.mccam.Scene.*;
 import static io.github.angelicleader.mccam.Project.*;
 
@@ -119,7 +117,7 @@ public final class ReplaySession implements AutoCloseable {
     double x, y, z;
     float yaw, pitch;
     int fov;
-    long ms;
+    long ms, output;
     List<Actor> actors = List.of();
     record BlockChoice(String name, String id, String state) {}
 
@@ -175,14 +173,14 @@ public final class ReplaySession implements AutoCloseable {
         int skinIndex = 0;
         for (String name : players) {
             UUID uuid = resolveActorUuid(name);
-            Supplier<PlayerSkin> skinSup = null;
+            Assets.RegisteredSkin registered = null;
             Skin skin = scene.skins.get(name);
             if (skin != null && skin.pixels() != null && skin.pixels().length == 4096) {
                 var reg = Assets.registerSkin(mc, "p" + (++skinIndex), skin);
                 registeredSkins.add(reg);
-                skinSup = reg.supplier();
+                registered = reg;
             }
-            PlayerInfo info = Platform.registerPlayerInfo(listener, uuid, name, skinSup);
+            PlayerInfo info = Platform.registerPlayerInfo(listener, uuid, name, registered == null ? null : registered.supplier());
             playerInfos.put(name, info);
         }
 
@@ -217,7 +215,12 @@ public final class ReplaySession implements AutoCloseable {
         try {
             ReplaySession session = new ReplaySession(mc, sceneFile, scene, project, registries);
             current = session;
+            session.output = Math.clamp(project.cursor, 0L, scene.duration);
             session.applyAt(session.ms, true);
+            if (project.camera == null && !project.follow && !project.path && !session.actors.isEmpty()) {
+                session.orbitSelected();
+                session.applyAt(session.ms, true);
+            }
             return session;
         } catch (RuntimeException | Error failure) {
             try {
@@ -376,7 +379,7 @@ public final class ReplaySession implements AutoCloseable {
         actors = scene.actors(this.ms);
         fov = project.fov;
         if (project.path && !project.keys.isEmpty()) {
-            setCamera(project.sample(this.ms));
+            setCamera(project.sample(output));
         } else if (project.follow && !actors.isEmpty()) {
             for (Actor a : actors) {
                 if (a.name().equals(project.actor)) {
@@ -616,13 +619,20 @@ public final class ReplaySession implements AutoCloseable {
         project.path = false;
         if (actors.isEmpty()) return;
         Actor target = actors.stream().filter(a -> a.name().equals(project.actor)).findFirst().orElse(actors.getFirst());
-        double angle = Math.toRadians(target.body() + 150.0);
-        double dist = 3.2;
-        x = target.x() + Math.sin(angle) * dist;
-        z = target.z() - Math.cos(angle) * dist;
-        y = target.eyeY() + 0.65;
-        yaw = (float) Math.toDegrees(Math.atan2(x - target.x(), target.z() - z));
-        pitch = 16f;
+        Vec3 eye = new Vec3(target.x(), target.eyeY(), target.z());
+        for (double d : new double[]{3.6, 2.4, 1.4}) {
+            for (int angleOffset : new int[]{150, 210, 120, 240, 90, 270, 30, -30}) {
+                double angle = Math.toRadians(target.body() + angleOffset);
+                Vec3 dest = eye.add(Math.sin(angle)*d, 0.28*d, -Math.cos(angle)*d);
+                BlockHitResult hit = level.clip(new ClipContext(eye,dest,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,viewer));
+                if (hit.getType() != HitResult.Type.MISS) continue;
+                x = dest.x; y = dest.y; z = dest.z;
+                yaw = (float) Math.toDegrees(Math.atan2(x - target.x(), target.z() - z));
+                pitch = 23f;
+                return;
+            }
+        }
+        project.follow = true;
     }
 
     record PickHit(Cell cell, Cell adjacent, BlockState state) {}

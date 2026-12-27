@@ -101,9 +101,11 @@ public final class ClientSmoke implements ClientModInitializer {
             case 8 -> {
                 if (ticks < 12) return;
                 snapshot(mc, "library");
-                press(mc, "-");
+                press(mc, "Загрузить");
             }
             case 9 -> {
+                if(ticks>400 && !(Platform.screen(mc) instanceof ReplayScreen))
+                    throw new IllegalStateException("Could not open replay: "+Platform.screen(mc));
                 if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 30) return;
                 snapshot(mc, "replay");
                 var replay = (ReplayScreen) Platform.screen(mc);
@@ -117,7 +119,8 @@ public final class ClientSmoke implements ClientModInitializer {
                 }
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_M, true);
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_K, true);
-                next();
+                replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_T, true);
+                press(mc, "Инструменты");
             }
             case 10 -> {
                 if (ticks < 10) return;
@@ -140,23 +143,26 @@ public final class ClientSmoke implements ClientModInitializer {
                 var base = new Scene.Cell((int) Math.floor(rs.x), (int) Math.floor(rs.y) - 1, (int) Math.floor(rs.z));
                 rs.project.edit(base, "Block{minecraft:stone}");
                 rs.refreshEdits(base);
-                replay.triggerExport();
-                next();
+                press(mc,"Экспорт");
             }
             case 14 -> {
+                if(ticks<7)return;
+                snapshot(mc,"render");
+                press(mc,"Начать рендер");
+            }
+            case 15 -> {
                 if (ticks < 15 || !((ReplayScreen) Platform.screen(mc)).exportFinished()) return;
                 try (var dirs = Files.walk(Recording.LIBRARY)) {
                     if (dirs.noneMatch(p -> p.getFileName().toString().startsWith("Export-")))
                         throw new java.io.IOException("No export");
                 }
-                Platform.screen(mc).onClose();
-                next();
-            }
-            case 15 -> {
-                if (!(Platform.screen(mc) instanceof LibraryScreen) || ticks < 8) return;
-                press(mc, "-");
+                press(mc,"Выход");
             }
             case 16 -> {
+                if (!(Platform.screen(mc) instanceof LibraryScreen) || ticks < 8) return;
+                press(mc, "Загрузить");
+            }
+            case 17 -> {
                 if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 15) return;
                 Platform.screen(mc).onClose();
                 if (mc.level != null || ReplaySession.active()) throw new AssertionError("Replay still active");

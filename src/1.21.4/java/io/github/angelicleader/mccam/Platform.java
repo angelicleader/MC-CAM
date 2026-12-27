@@ -139,7 +139,7 @@ final class Platform {
         var levelData = new ClientLevel.ClientLevelData(Difficulty.PEACEFUL, false, false);
         int dist = Math.clamp(viewDistance, 8, 32);
         ClientLevel level = new ClientLevel(listener, levelData, dimKey, dimType, dist, dist,
-                mc::getProfiler, mc.levelRenderer, false, 0L);
+                mc.levelRenderer, false, 0L, 0);
         mc.setLevel(level, net.minecraft.client.gui.screens.ReceivingLevelScreen.Reason.OTHER);
         LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(), false, false);
         viewer.setId(-1000);
