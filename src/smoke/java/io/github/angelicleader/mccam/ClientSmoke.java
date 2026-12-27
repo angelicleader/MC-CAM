@@ -96,7 +96,11 @@ public final class ClientSmoke implements ClientModInitializer {
                 next();
             }
             case 7 -> press(mc, "Открыть сцену");
-            case 8 -> press(mc, "-");
+            case 8 -> {
+                if(ticks<12) return;
+                snapshot(mc,"library");
+                press(mc,"-");
+            }
             case 9 -> {
                 if (!(Platform.screen(mc) instanceof EditorScreen)) return;
                 press(mc, "От лица");
@@ -130,12 +134,16 @@ public final class ClientSmoke implements ClientModInitializer {
             case 15 -> {
                 if(ticks<10)return;
                 snapshot(mc,"blocks");
+                var editor=(EditorScreen)Platform.screen(mc);
+                int x=(int)(editor.width*.37), y=(int)(editor.height*.69);
+                editor.click(x,y,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+                editor.release(x,y,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
                 next();
             }
             case 16 -> {
-                if(ticks<10) return;
+                if(ticks<10 || !((EditorScreen)Platform.screen(mc)).exportFinished()) return;
                 try(var dirs=Files.walk(Recording.LIBRARY)) {
-                    if(dirs.noneMatch(p->p.getFileName().toString().startsWith("Export-"))) return;
+                    if(dirs.noneMatch(p->p.getFileName().toString().startsWith("Export-"))) throw new java.io.IOException("No export");
                 }
                 Platform.screen(mc).onClose();
                 next();

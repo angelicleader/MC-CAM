@@ -77,6 +77,42 @@ final class Viewport {
         x-=forward*Math.sin(a)+right*Math.cos(a);
         z+=forward*Math.cos(a)-right*Math.sin(a); y+=up;
     }
+    /** Search around the tracked player instead of sending the camera through a wall. */
+    void orbit() {
+        updateGrid();
+        project.follow=false;project.path=false;
+        Actor target=actors.stream().filter(a->a.name().equals(project.actor)).findFirst().orElse(actors.getFirst());
+        double tx=target.x(),ty=target.y()-.68,tz=target.z(),best=-Double.MAX_VALUE;
+        Key choice=key(clock);
+        for(double dist:new double[]{2.85,3.8,2.1,1.35}) for(int turn=0;turn<16;turn++) {
+            float heading=target.body()+155+turn*22.5f;
+            double a=Math.toRadians(heading),dx=Math.sin(a)*dist,dz=-Math.cos(a)*dist;
+            for(double dy:new double[]{.65,1.55,.05,2.9}) {
+                double score=-Math.abs(dist-2.85)*1.6-Math.abs(dy-.65)*1.8-Math.min(turn,16-turn)*.22;
+                for(int step=1;step<=18;step++) {
+                    double t=step/18.;
+                    double cx=tx+dx*t,cz=tz+dz*t;
+                    for(double height:new double[]{-.54,0,.68}) {
+                        double cy=ty+dy*t+height*(1-t);
+                        if(occupied(cx,cy,cz)) score-=height==0?18:4;
+                    }
+                }
+                for(double i:new double[]{-.26,.26}) for(double j:new double[]{-.26,.26})
+                    if(occupied(tx+dx+i,ty+dy,tz+dz+j))score-=10;
+                for(double back=1;back<=10;back+=.7) {
+                    if(occupied(tx-dx*back/dist,ty+.6,tz-dz*back/dist)) {score-=4/back;break;}
+                }
+                if(score>best) {
+                    best=score;
+                    choice=new Key(clock,tx+dx,ty+dy,tz+dz,heading,(float)Math.toDegrees(Math.atan2(dy,dist)),fov);
+                }
+            }
+        }
+        set(choice);
+    }
+    private boolean occupied(double x,double y,double z) {
+        return block((int)Math.floor(x),(int)Math.floor(y),(int)Math.floor(z))!=0;
+    }
     void render(long ms) {
         clock=ms; scene.seek(ms); actors=scene.actors(ms);
         fov=project.fov;

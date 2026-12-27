@@ -79,7 +79,7 @@ final class EditorScreen extends Panel {
         button(4+unit2*2,bottom,unit2-1,17,"+ 5 с",()->seek(ms+5000));
         camera=action(4+unit2*3,bottom,unit2-1,mode(),this::switchMode);
         hint(action(4+unit2*4,bottom,unit2-1,full?"Панель":"Кадр",()->full=!full),"Скрыть / показать боковую панель · H");
-        hint(action(4+unit2*5,bottom,unit2-1,"Сохранить",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
+        hint(action(4+unit2*5,bottom,unit2-1,"Проект",()->{ if(save()) note("Проект сохранён"); }),"Сохранить правки в Project.json");
         button(4+unit2*6,bottom,width-8-unit2*6,17,"Назад",this::onClose);
         if(full) return;
         switch(tab) {
@@ -214,7 +214,7 @@ final class EditorScreen extends Panel {
     }
     private String mode() { return p.path?"Путь":p.follow?"От лица":"Полёт"; }
     private void switchMode() {
-        if(p.follow) view.move(-3,0,1.3,0,14);
+        if(p.follow) view.orbit();
         else {p.follow=true;p.path=false;}
         changed();
     }
@@ -230,7 +230,7 @@ final class EditorScreen extends Panel {
         if(!save()) return;
         export=new Export(file,models,Settings.Option.EXPORT.value);rebuildWidgets();
     }
-    boolean exportFinished() {return export!=null && export.done;}
+    boolean exportFinished() {return !exporting();}
 
     @Override boolean key(int code,boolean press) {
         if(field!=null && field.isFocused()) return false;
