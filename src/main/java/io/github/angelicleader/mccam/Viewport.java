@@ -11,7 +11,9 @@ final class Viewport {
     private final Scene scene;
     private final int[] palette;
     private final float[] depth = new float[W * H];
-    private final Map<Cell, Integer> edits = new HashMap<>();
+    // Resolve overlays once per section, instead of allocating a key for every voxel on every ray.
+    private final Map<Cell, byte[]> edits = new HashMap<>();
+    private byte[] overlay;
     private final Deque<Edit> history = new ArrayDeque<>();
     private record Edit(Cell cell, Integer previous) {}
     final Set<String> hidden = new HashSet<>();
@@ -121,15 +123,14 @@ final class Viewport {
     }
 
     private int block(int bx, int by, int bz) {
-        if (!edits.isEmpty()) {
-            Integer id = edits.get(new Cell(bx, by, bz));
-            if (id != null) return id;
-        }
         if (cacheX != bx >> 4 || cacheY != by >> 4 || cacheZ != bz >> 4) {
             cacheX = bx >> 4; cacheY = by >> 4; cacheZ = bz >> 4;
             cached = scene.sectionAt(cacheX, cacheY, cacheZ);
+            overlay = edits.isEmpty() ? null : edits.get(new Cell(cacheX, cacheY, cacheZ));
         }
-        return cached == null ? 0 : cached[(bx & 15) | ((bz & 15) << 4) | ((by & 15) << 8)] & 63;
+        int index = (bx & 15) | ((bz & 15) << 4) | ((by & 15) << 8);
+        if (overlay != null && overlay[index] != 0) return overlay[index] - 1;
+        return cached == null ? 0 : cached[index] & 63;
     }
 
     private int ray(int u, int v) {
@@ -168,14 +169,23 @@ final class Viewport {
             if (side == 2) hitZ -= step;
         }
         Cell key = new Cell(hitX, hitY, hitZ);
-        history.push(new Edit(key, edits.put(key, paint)));
+        history.push(new Edit(key, change(key, paint + 1)));
         return true;
     }
 
     void undo() {
         if (history.isEmpty()) return;
         Edit edit = history.pop();
-        if (edit.previous == null) edits.remove(edit.cell);
-        else edits.put(edit.cell, edit.previous);
+        change(edit.cell, edit.previous);
+    }
+
+    private int change(Cell p, int value) {
+        Cell section = new Cell(p.x() >> 4, p.y() >> 4, p.z() >> 4);
+        byte[] layer = edits.computeIfAbsent(section, ignored -> new byte[4096]);
+        int index = (p.x() & 15) | ((p.z() & 15) << 4) | ((p.y() & 15) << 8);
+        int previous = layer[index];
+        layer[index] = (byte) value;
+        cacheX = Integer.MIN_VALUE;
+        return previous;
     }
 }

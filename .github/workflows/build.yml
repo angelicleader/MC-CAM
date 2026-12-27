@@ -24,7 +24,11 @@ jobs:
         with:
           gradle-version: '9.6.0'
       - name: Build and test
-        run: gradle build -Pminecraft_version=${{ matrix.minecraft }} --console=plain --stacktrace
+        run: |
+          gradle build -Pminecraft_version=${{ matrix.minecraft }} --console=plain --stacktrace
+          mkdir -p build/release
+          cp build/libs/mc-cam-${{ matrix.minecraft }}-*.jar build/release/
+          if unzip -Z1 build/release/*.jar | grep -q 'ClientSmoke'; then exit 1; fi
       - name: Decode sample and check duration
         run: |
           sudo apt-get update -qq
@@ -45,8 +49,10 @@ jobs:
           video=$(find "$HOME/Videos/MC-CAM" -name Video.avi -print -quit)
           ffmpeg -v error -xerror -i "$video" -f null -
           ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames "$video"
+          ffmpeg -v error -i "$video" -vf "signalstats,metadata=print:file=build/stats.txt" -f null -
+          awk -F= '/YMIN=/ {lo=$2} /YMAX=/ && $2-lo > 20 {ok=1} END {exit !ok}' build/stats.txt
       - uses: actions/upload-artifact@v6
         with:
           name: mc-cam-${{ matrix.minecraft }}
-          path: build/libs/mc-cam-${{ matrix.minecraft }}-*.jar
+          path: build/release/*.jar
           if-no-files-found: error
