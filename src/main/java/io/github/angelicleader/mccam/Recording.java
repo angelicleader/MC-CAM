@@ -184,8 +184,13 @@ final class Recording {
     void capture() {
         if (!running() || error != null) return;
         long at=elapsed();
-        if(eye!=null && at-lastLens>=8) {
-            var lens=new Scene.Lens(at,eye.x,eye.y,eye.z,yaw,pitch,fov);
+        // In third person Camera.setup is detached. Never repeat the last first-person pose.
+        var player=mc.player;
+        boolean detached=player!=null && mc.options.getCameraType()!=net.minecraft.client.CameraType.FIRST_PERSON;
+        if((detached || eye!=null) && at-lastLens>=8) {
+            var lens=detached
+                    ? new Scene.Lens(at,player.getX(),player.getEyeY(),player.getZ(),player.getYRot(),player.getXRot(),fov)
+                    : new Scene.Lens(at,eye.x,eye.y,eye.z,yaw,pitch,fov);
             try {stream.submit(w->w.lens(lens));lastLens=at;}
             catch(IOException e){fail(e);return;}
         }

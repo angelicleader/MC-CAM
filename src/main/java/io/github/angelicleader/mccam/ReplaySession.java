@@ -75,7 +75,7 @@ public final class ReplaySession implements AutoCloseable {
     public static float overrideFov() {
         ReplaySession s = current;
         if (s == null) return -1f;
-        return (float) s.fov;
+        return s.fov;
     }
 
     public static boolean hideHand() {
@@ -138,7 +138,7 @@ public final class ReplaySession implements AutoCloseable {
 
     double x, y, z;
     float yaw, pitch;
-    int fov;
+    float fov;
     long ms, output;
     List<Actor> actors = List.of();
     record BlockChoice(String name, String id, String state) {}
@@ -418,7 +418,7 @@ public final class ReplaySession implements AutoCloseable {
         Lens lens=scene.lensAt(this.ms);
         if(project.follow && !project.path && lens!=null && project.actor.equals(scene.framesOwner())) {
             x=lens.x(); y=lens.y(); z=lens.z();
-            yaw=lens.yaw(); pitch=lens.pitch(); fov=Math.round(lens.fov());
+            yaw=lens.yaw(); pitch=lens.pitch(); fov=lens.fov();
         }
 
         // 4. Sync viewer LocalPlayer (camera entity) + HUD visibility.
@@ -693,7 +693,7 @@ public final class ReplaySession implements AutoCloseable {
     }
 
     Key currentKey(long atMs) {
-        return new Key(atMs, x, y, z, yaw, pitch, fov);
+        return new Key(atMs, x, y, z, yaw, pitch, Math.round(fov));
     }
 
     void moveFreecam(double forward, double right, double up, double turnYaw, double turnPitch) {
