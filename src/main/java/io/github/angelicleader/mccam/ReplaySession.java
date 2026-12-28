@@ -1,6 +1,10 @@
 package io.github.angelicleader.mccam;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
+import com.mojang.serialization.JsonOps;
+import com.google.gson.JsonParser;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
@@ -99,10 +103,19 @@ public final class ReplaySession implements AutoCloseable {
     private final Set<Long> installedChunks = new HashSet<>();
     private final List<Assets.RegisteredSkin> registeredSkins = new ArrayList<>();
     private final Map<String, PlayerInfo> playerInfos = new HashMap<>();
+    private final Map<String,Component> labelCache=new HashMap<>();
+    private final Map<String,ItemStack> itemCache=new HashMap<>();
+    private boolean playerHud;
     private final Map<String, RemotePlayer> remotePlayers = new HashMap<>();
     private final Map<String, Integer> prevSwing = new HashMap<>();
     private final Map<Integer, Entity> spawnedEntities = new HashMap<>();
     private final PlayerTeam noNameTeam;
+    public static Scene.Lens lockedCamera() {
+        ReplaySession s=current;
+        return s==null?null:new Lens(s.ms,s.x,s.y,s.z,s.yaw,s.pitch,s.fov);
+    }
+
+    private final net.minecraft.client.CameraType savedPerspective;
     private final boolean savedFog, savedHideGui;
     private final int savedFov;
     private final int viewDistance;
@@ -129,6 +142,7 @@ public final class ReplaySession implements AutoCloseable {
         this.savedFog = io.github.angelicleader.mccam.mixin.FogAccess.mccamEnabled();
         this.savedHideGui = Platform.hidden(mc);
         this.savedFov = mc.options.fov().get();
+        this.savedPerspective=mc.options.getCameraType();
         this.players = List.copyOf(scene.names);
         this.fov = project.fov;
 
@@ -213,6 +227,7 @@ public final class ReplaySession implements AutoCloseable {
             RegistryAccess.Frozen registries = Platform.createReplayRegistries(mc);
             ReplaySession session = new ReplaySession(mc, sceneFile, scene, project, registries);
             current = session;
+            mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
             session.output = Math.clamp(project.cursor, 0L, scene.duration);
             session.applyAt(session.ms, true);
             if (project.camera == null && !project.follow && !project.path && !session.actors.isEmpty()) {
@@ -391,6 +406,12 @@ public final class ReplaySession implements AutoCloseable {
             }
         }
 
+        Lens lens=scene.lensAt(this.ms);
+        if(project.follow && !project.path && lens!=null && project.actor.equals(scene.framesOwner())) {
+            x=lens.x(); y=lens.y(); z=lens.z();
+            yaw=lens.yaw(); pitch=lens.pitch(); fov=Math.round(lens.fov());
+        }
+
         // 4. Sync viewer LocalPlayer (camera entity) + HUD visibility.
         viewer.setPose(Pose.STANDING);
         double vy = this.y - viewer.getEyeHeight(Pose.STANDING);
@@ -400,6 +421,7 @@ public final class ReplaySession implements AutoCloseable {
         viewer.setYHeadRot(this.yaw);
         viewer.yBodyRot = this.yaw;
         Platform.setOldPosRot(viewer, this.x, vy, this.z, this.yaw, this.pitch);
+        syncHud();
         Platform.hidden(mc, !project.hud);
 
         // 5. Stream recorded chunks into ClientChunkCache around camera.
@@ -455,6 +477,17 @@ public final class ReplaySession implements AutoCloseable {
                 PlayerInfo info = playerInfos.get(name);
                 if (info == null) continue;
                 rp = new RemotePlayer(level, info.getProfile()) {
+                    @Override public Component getDisplayName() {
+                        var track=scene.labels.get(name);
+                        var entry=track==null?null:track.floorEntry(ms);
+                        if(entry==null)return super.getDisplayName();
+                        return labelCache.computeIfAbsent(entry.getValue(),json->{
+                            try {
+                                var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+                                return ComponentSerialization.CODEC.parse(ops,JsonParser.parseString(json)).getOrThrow();
+                            } catch(RuntimeException e){return Component.literal(name);}
+                        });
+                    }
                     // In a replay there is no server to send the glowing entity flag.
                     @Override public boolean isCurrentlyGlowing() {
                         return project.silhouettes.contains(name);
@@ -530,11 +563,55 @@ public final class ReplaySession implements AutoCloseable {
         }
     }
 
-    private static void setSlotIfChanged(LivingEntity entity, EquipmentSlot slot, String itemId) {
-        String target = itemId == null ? "" : itemId;
-        ItemStack currentStack = entity.getItemBySlot(slot);
-        if (target.equals(Assets.itemId(currentStack))) return;
-        entity.setItemSlot(slot, Assets.itemStack(target));
+    private ItemStack item(String ref) {
+        if(ref==null || ref.isEmpty())return ItemStack.EMPTY;
+        return itemCache.computeIfAbsent(ref,key->{
+            var data=scene.stacks.get(key);
+            if(data==null)return Assets.itemStack(key);
+            try {
+                var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+                return ItemStack.CODEC.parse(ops,JsonParser.parseString(data.json())).getOrThrow();
+            } catch(RuntimeException e){return Assets.itemStack(data.base());}
+        });
+    }
+
+    private void setSlotIfChanged(LivingEntity entity, EquipmentSlot slot, String itemId) {
+        ItemStack next=item(itemId);
+        if(!ItemStack.matches(entity.getItemBySlot(slot),next)) entity.setItemSlot(slot,next.copy());
+    }
+
+    private void syncHud() {
+        boolean enabled=project.follow && !project.path && project.hud;
+        if(enabled!=playerHud) {
+            playerHud=enabled;
+            gameMode.setLocalMode(enabled?net.minecraft.world.level.GameType.SURVIVAL:net.minecraft.world.level.GameType.SPECTATOR);
+            viewer.setInvisible(!enabled);
+            viewer.noPhysics=true;
+            viewer.setNoGravity(true);
+        }
+        if(!enabled)return;
+        var state=scene.hud.floorEntry(ms);
+        boolean own=project.actor.equals(scene.framesOwner()) && state!=null;
+        Hud h=own?state.getValue():null;
+        Platform.selected(viewer,own?h.selected():0);
+        for(int i=0;i<9;i++) {
+            var stack=own?item(h.slots().get(i)):ItemStack.EMPTY;
+            if(!ItemStack.matches(viewer.getInventory().getItem(i),stack))viewer.getInventory().setItem(i,stack.copy());
+        }
+        if(own) {
+            viewer.setHealth(h.health());
+            viewer.getFoodData().setFoodLevel(h.food());
+            viewer.experienceLevel=h.xp(); viewer.experienceProgress=h.progress();
+        }
+        for(Actor a:actors) if(a.name().equals(project.actor)) {
+            setSlotIfChanged(viewer,EquipmentSlot.MAINHAND,a.mainItem());
+            setSlotIfChanged(viewer,EquipmentSlot.OFFHAND,a.offItem());
+            setSlotIfChanged(viewer,EquipmentSlot.HEAD,a.helmet());
+            setSlotIfChanged(viewer,EquipmentSlot.CHEST,a.chest());
+            setSlotIfChanged(viewer,EquipmentSlot.LEGS,a.legs());
+            setSlotIfChanged(viewer,EquipmentSlot.FEET,a.boots());
+            break;
+        }
     }
 
     private void syncEntities(boolean snap) {
@@ -704,6 +781,7 @@ public final class ReplaySession implements AutoCloseable {
         registeredSkins.clear();
         io.github.angelicleader.mccam.mixin.FogAccess.mccamEnabled(savedFog);
         Platform.hidden(mc, savedHideGui);
+        mc.options.setCameraType(savedPerspective);
         mc.options.fov().set(savedFov);
         if (mc.level == level) Platform.clearLevel(mc);
     }

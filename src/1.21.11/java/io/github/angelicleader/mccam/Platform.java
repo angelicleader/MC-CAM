@@ -416,6 +416,13 @@ final class Platform {
         return info;
     }
 
+    static int selected(net.minecraft.client.player.AbstractClientPlayer player) {
+        return player.getInventory().getSelectedSlot();
+    }
+    static void selected(LocalPlayer player,int slot) {
+        player.getInventory().setSelectedSlot(slot);
+    }
+
     static void setOldPosRot(Entity e, double x, double y, double z, float yaw, float pitch) {
         e.xo = x; e.yo = y; e.zo = z;
         e.xOld = x; e.yOld = y; e.zOld = z;

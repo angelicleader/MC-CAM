@@ -37,6 +37,7 @@ final class Project {
         p.time = data.time;
         p.weather = data.weather;
         p.fog = data.fog;
+        if (!data.lens.isEmpty()) p.fov=Math.clamp(Math.round(data.lensAt(0).fov()),35,110);
         p.actor = data.names.isEmpty() ? "" : data.names.iterator().next();
         p.out = data.duration;
         if (Files.isRegularFile(file)) {

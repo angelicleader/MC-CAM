@@ -115,7 +115,7 @@ final class ReplayScreen extends Panel {
 
     private void switchMode() {
         if (p.follow && !p.path) session.orbitSelected();
-        else { p.follow = true; p.path = false; }
+        else { p.follow = true; p.path = false; p.hud=true; }
         session.applyAt(session.ms, true);
         markDirty();
         rebuildWidgets();
@@ -180,7 +180,7 @@ final class ReplayScreen extends Panel {
 
     private void toggleHud() {
         p.hud = !p.hud;
-        Platform.hidden(minecraft, !p.hud);
+        session.applyAt(session.ms,true);
         markDirty();
     }
 
@@ -313,6 +313,7 @@ final class ReplayScreen extends Panel {
                 () -> selected = Math.floorMod(selected + 1, session.players.size()));
         primary(popRow(1, "Камера игрока", () -> {
             p.actor = who;
+            p.hud = true;
             p.follow = true;
             p.path = false;
             session.applyAt(session.ms, true);

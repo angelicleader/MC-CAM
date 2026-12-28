@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class FovMixin {
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
     private void mccamFov(CallbackInfoReturnable<Float> cir) {
+        io.github.angelicleader.mccam.McCam.sampleFov(cir.getReturnValue());
         float fov = ReplaySession.overrideFov();
         if (fov > 0f) cir.setReturnValue(fov);
     }

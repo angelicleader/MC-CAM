@@ -16,6 +16,7 @@ abstract class FovMixin {
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
     private void mccamFov(Camera camera, float partialTick, boolean useFovSetting, CallbackInfoReturnable<Float> cir) {
         if (!useFovSetting) return;
+        io.github.angelicleader.mccam.McCam.sampleFov(cir.getReturnValue());
         float fov = ReplaySession.overrideFov();
         if (fov > 0f) cir.setReturnValue(fov);
     }

@@ -17,6 +17,10 @@ import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import java.io.IOException;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
+import com.mojang.serialization.JsonOps;
 import java.util.*;
 import static io.github.angelicleader.mccam.Scene.*;
 
@@ -248,9 +252,52 @@ final class WorldSampler {
         }
     }
 
+    private record Seen(ItemStack stack,String key) {}
+    private final Map<String,Seen[]> loadouts=new HashMap<>();
+    private final Map<String,String> encoded=new HashMap<>();
+    private final Map<String,Component> labels=new HashMap<>();
+    private Hud previousHud;
+
+    private String item(Seen[] slots,int index,ItemStack stack) throws IOException {
+        if(stack.isEmpty()){slots[index]=null;return "";}
+        Seen seen=slots[index];
+        if(seen!=null && ItemStack.matches(stack,seen.stack))return seen.key;
+        String base=Assets.itemId(stack), key=base;
+        try {
+            var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+            String json=ItemStack.CODEC.encodeStart(ops,stack).getOrThrow().toString();
+            if(json.length()<21000) {
+                String ref=encoded.get(json);
+                if(ref==null) {
+                    String token="#"+encoded.size();
+                    sink.submit(w->w.stack(token,base,json));
+                    encoded.put(json,token);
+                    ref=token;
+                }
+                key=ref;
+            }
+        } catch(RuntimeException e) {McCam.LOG.debug("Cannot encode {}",base,e);}
+        slots[index]=new Seen(stack.copy(),key);
+        return key;
+    }
+
+    private void label(AbstractClientPlayer player,String name,long ms) throws IOException {
+        Component display=player.getDisplayName();
+        if(display==null || display.equals(labels.get(name)))return;
+        labels.put(name,display.copy());
+        try {
+            var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+            String json=ComponentSerialization.CODEC.encodeStart(ops,display).getOrThrow().toString();
+            if(json.length()<21000)sink.submit(w->w.label(ms,name,json));
+        } catch(RuntimeException e) {McCam.LOG.debug("Cannot encode player label",e);}
+    }
+
     private Actor actor(AbstractClientPlayer p, long ms) throws IOException {
         String name = p.getName().getString();
+        var slots=loadouts.computeIfAbsent(name,k->new Seen[15]);
+        if(tickCounter%5==1 || !labels.containsKey(name))label(p,name,ms);
         if (ms - lastSkin >= 2000 || !skins.containsKey(name)) {
+            skins.putIfAbsent(name,"");
             var id = Assets.skin(p);
             if (id != null && !id.toString().equals(skins.get(name))) {
                 Skin skin = Assets.readSkin(p, id);
@@ -275,12 +322,12 @@ final class WorldSampler {
                 p.getX(), p.getY(), p.getZ(),
                 p.getYRot(), p.getXRot(), p.getYHeadRot(), p.yBodyRot,
                 flags, p.hurtTime,
-                Assets.itemId(p.getMainHandItem()),
-                Assets.itemId(p.getOffhandItem()),
-                Assets.itemId(p.getItemBySlot(EquipmentSlot.HEAD)),
-                Assets.itemId(p.getItemBySlot(EquipmentSlot.CHEST)),
-                Assets.itemId(p.getItemBySlot(EquipmentSlot.LEGS)),
-                Assets.itemId(p.getItemBySlot(EquipmentSlot.FEET))
+                item(slots,0,p.getMainHandItem()),
+                item(slots,1,p.getOffhandItem()),
+                item(slots,2,p.getItemBySlot(EquipmentSlot.HEAD)),
+                item(slots,3,p.getItemBySlot(EquipmentSlot.CHEST)),
+                item(slots,4,p.getItemBySlot(EquipmentSlot.LEGS)),
+                item(slots,5,p.getItemBySlot(EquipmentSlot.FEET))
         );
     }
 
@@ -302,6 +349,15 @@ final class WorldSampler {
         // Record all players visible to the client.
         List<Actor> list = new ArrayList<>();
         list.add(actor(local, ms));
+        Seen[] slots=loadouts.get(list.getFirst().name());
+        var hotbar=new ArrayList<String>(9);
+        for(int i=0;i<9;i++) hotbar.add(item(slots,6+i,local.getInventory().getItem(i)));
+        Hud hud=new Hud(Platform.selected(local),local.getHealth(),local.getFoodData().getFoodLevel(),
+                local.experienceLevel,local.experienceProgress,hotbar);
+        if(!hud.equals(previousHud)) {
+            sink.submit(w->w.hud(ms,hud));
+            previousHud=hud;
+        }
         for (var player : level.players()) {
             if (player != local) list.add(actor(player, ms));
         }

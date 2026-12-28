@@ -11,6 +11,7 @@
     "PacketListenerAccess",
     "PlayerInfoAccess",
     "FovMixin",
+    "CameraMixin",
     "FrameMixin"
   ],
   "injectors": { "defaultRequire": 1 }

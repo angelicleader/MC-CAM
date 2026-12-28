@@ -5,11 +5,35 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Append-only replay capture (v3, with backwards-compatible v1/v2 reading). */
-final class Scene {
+/** Append-only replay capture (v4, with backwards-compatible v1–v3 reading). */
+public final class Scene {
     static final int MAGIC_V1 = 0x4d434301;
     static final int MAGIC_V2 = 0x4d434302;
-    static final int MAGIC = 0x4d434303;
+    static final int MAGIC_V3 = 0x4d434303;
+    static final int MAGIC = 0x4d434304;
+    public record Lens(long ms, double x, double y, double z, float yaw, float pitch, float fov) {}
+    record Hud(int selected, float health, int food, int xp, float progress, List<String> slots) {}
+    record StackData(String base, String json) {}
+    final Map<String,StackData> stacks = new HashMap<>();
+    final Map<String,NavigableMap<Long,String>> labels = new HashMap<>();
+    final NavigableMap<Long,Hud> hud = new TreeMap<>();
+    final NavigableMap<Long,Lens> lens = new TreeMap<>();
+
+    String framesOwner() {return frames.isEmpty()?"":frames.getFirst().actors.getFirst().name;}
+    Lens lensAt(long ms) {
+        if (lens.isEmpty()) return null;
+        var left = lens.floorEntry(ms);
+        var right = lens.higherEntry(ms);
+        if (left == null) return lens.firstEntry().getValue();
+        Lens a = left.getValue();
+        if (right == null || a.ms == ms) return a;
+        Lens b = right.getValue();
+        double dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+        if (dx*dx+dy*dy+dz*dz>100 || b.ms-a.ms>500) return a;
+        float t=(float)(ms-a.ms)/(b.ms-a.ms);
+        return new Lens(ms,a.x+dx*t,a.y+dy*t,a.z+dz*t,angle(a.yaw,b.yaw,t),
+                a.pitch+(b.pitch-a.pitch)*t,a.fov+(b.fov-a.fov)*t);
+    }
 
     static final int FLAG_CROUCH = 1;
     static final int FLAG_SPRINT = 2;
@@ -154,8 +178,10 @@ final class Scene {
                 }
             });
             executor.shutdown();
-            try { executor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS); }
-            catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+            try {
+                if(!executor.awaitTermination(60,java.util.concurrent.TimeUnit.SECONDS))
+                    throw new IOException("Запись не успела завершиться");
+            } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new IOException(ie); }
             if (error != null) throw error;
         }
 
@@ -185,6 +211,24 @@ final class Scene {
             out.writeUTF(dimension == null ? "minecraft:overworld" : dimension);
             out.writeInt(minY);
             out.writeInt(height);
+        }
+
+        void lens(Lens p) throws IOException {
+            out.writeByte(13); out.writeLong(p.ms);
+            out.writeDouble(p.x); out.writeDouble(p.y); out.writeDouble(p.z);
+            out.writeFloat(p.yaw); out.writeFloat(p.pitch); out.writeFloat(p.fov);
+        }
+        void stack(String key,String base,String json) throws IOException {
+            out.writeByte(14); out.writeUTF(key); out.writeUTF(base); out.writeUTF(json);
+        }
+        void label(long ms,String name,String json) throws IOException {
+            out.writeByte(15); out.writeLong(ms); out.writeUTF(name); out.writeUTF(json);
+        }
+        void hud(long ms,Hud h) throws IOException {
+            out.writeByte(16); out.writeLong(ms);
+            out.writeByte(h.selected); out.writeFloat(h.health); out.writeByte(h.food);
+            out.writeInt(h.xp); out.writeFloat(h.progress);
+            for(String item:h.slots) out.writeUTF(item);
         }
 
         synchronized void palette(String state) throws IOException {
@@ -736,6 +780,42 @@ final class Scene {
                     readEntityFrame(in, ms);
                     budget -= 64 + entityFrames.getLast().entities.size() * 112L;
                 }
+                case 13 -> {
+                    Lens p=new Lens(in.readLong(),in.readDouble(),in.readDouble(),in.readDouble(),
+                            in.readFloat(),in.readFloat(),in.readFloat());
+                    if (p.ms<0 || !Double.isFinite(p.x+p.y+p.z+p.yaw+p.pitch+p.fov)
+                            || Math.abs(p.x)>3.1e7 || Math.abs(p.z)>3.1e7 || Math.abs(p.y)>3.1e7
+                            || p.fov<=0 || p.fov>=180) throw new IOException("Некорректная камера");
+                    lens.put(p.ms,p);
+                    budget-=128;
+                }
+                case 14 -> {
+                    String key=in.readUTF(),base=in.readUTF(),json=in.readUTF();
+                    if(!key.startsWith("#") || key.length()>16 || base.length()>512)
+                        throw new IOException("Некорректный предмет");
+                    stacks.put(key,new StackData(base,json));
+                    budget-=256L+json.length()*2L;
+                }
+                case 15 -> {
+                    long ms=in.readLong();
+                    String name=in.readUTF(), label=in.readUTF();
+                    labels.computeIfAbsent(name,k->new TreeMap<>()).put(ms,label);
+                    budget-=200L+2L*(name.length()+label.length());
+                }
+                case 16 -> {
+                    long ms=in.readLong();
+                    int slot=check(in.readUnsignedByte(),0,8);
+                    float hp=in.readFloat();
+                    int food=in.readUnsignedByte(),xp=in.readInt();
+                    float progress=in.readFloat();
+                    if(!Float.isFinite(hp+progress))throw new IOException("Некорректный HUD");
+                    List<String> slots=new ArrayList<>(9);
+                    for(int i=0;i<9;i++){
+                        String id=in.readUTF();slots.add(id);budget-=2L*id.length();
+                    }
+                    hud.put(ms,new Hud(slot,hp,food,xp,progress,slots));
+                    budget-=640;
+                }
                 default -> throw new IOException("Неизвестный тип записи");
             }
         }
@@ -748,10 +828,10 @@ final class Scene {
         Scene s = new Scene();
         try (var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file), 65536)))) {
             int version = in.readInt();
-            if (version != MAGIC && version != MAGIC_V2 && version != MAGIC_V1)
+            if (version != MAGIC && version != MAGIC_V3 && version != MAGIC_V2 && version != MAGIC_V1)
                 throw new IOException("Неизвестный формат Game.mccam");
             long end = switch (version) {
-                case MAGIC -> s.readStream(in, true);
+                case MAGIC, MAGIC_V3 -> s.readStream(in, true);
                 case MAGIC_V2 -> s.readStream(in, false);
                 default -> s.readOld(in);
             };

@@ -25,6 +25,9 @@ final class Recording {
     private final Minecraft mc;
     private final ClientLevel world;
     private final boolean hud, fog, recordVideo;
+    net.minecraft.world.phys.Vec3 eye;
+    float yaw,pitch,fov;
+    private long lastLens=-10;
     private final int distance, fps;
     private final double detail;
     private final ParticleStatus particles;
@@ -44,6 +47,7 @@ final class Recording {
         this.mc = mc;
         world = mc.level;
         hud = Platform.hidden(mc);
+        fov=mc.options.fov().get();
         fog = FogAccess.mccamEnabled();
         distance = mc.options.renderDistance().get();
         detail = mc.options.entityDistanceScaling().get();
@@ -170,8 +174,13 @@ final class Recording {
 
     void capture() {
         if (!running() || error != null) return;
-        // Always capture one lightweight thumbnail for the library card.
-        if (!thumbTaken && Platform.screen(mc) == null) {
+        long at=elapsed();
+        if(eye!=null && at-lastLens>=8) {
+            var lens=new Scene.Lens(at,eye.x,eye.y,eye.z,yaw,pitch,fov);
+            try {stream.submit(w->w.lens(lens));lastLens=at;}
+            catch(IOException e){fail(e);return;}
+        }
+        if (!recordVideo && !thumbTaken && Platform.screen(mc) == null) {
             thumbTaken = true;
             try {
                 Platform.capture(mc, image -> saveThumb(image));
@@ -179,7 +188,10 @@ final class Recording {
                 McCam.LOG.debug("Cannot capture thumbnail", e);
             }
         }
-        if (!recordVideo || movie == null || Platform.screen(mc) != null || busy.get()) return;
+        if (!recordVideo || movie == null || busy.get()) return;
+        var screen=Platform.screen(mc);
+        if(screen!=null && !(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>)
+                && !(screen instanceof net.minecraft.client.gui.screens.ChatScreen)) return;
         long ms = elapsed(), slot = ms * fps / 1000;
         if (slot <= lastVideoSlot || !busy.compareAndSet(false, true)) return;
         lastVideoSlot = slot;
@@ -191,30 +203,12 @@ final class Recording {
         }
     }
 
-    private void saveThumb(NativeImage image) {
-        try (image) {
-            if (stopped) return;
-            int w = image.getWidth(), h = image.getHeight();
-            int[] pixels = image.getPixels();
-            worker.execute(() -> {
-                try {
-                    var src = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
-                    src.setRGB(0, 0, w, h, pixels, 0, w);
-                    var thumb = new java.awt.image.BufferedImage(320, 180, java.awt.image.BufferedImage.TYPE_INT_RGB);
-                    var g = thumb.createGraphics();
-                    try {
-                        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-                                java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                        g.drawImage(src, 0, 0, 320, 180, null);
-                    } finally {
-                        g.dispose();
-                    }
-                    javax.imageio.ImageIO.write(thumb, "png", temp.resolve("thumb.png").toFile());
-                } catch (Exception e) {
-                    McCam.LOG.debug("Thumbnail save failed", e);
-                }
-            });
-        }
+    private synchronized void saveThumb(NativeImage image) {
+        if(stopped){image.close();return;}
+        worker.execute(()->{
+            try(image){writeThumbnail(image.getWidth(),image.getHeight(),image.getPixels());}
+            catch(Exception e){McCam.LOG.debug("Thumbnail unavailable",e);}
+        });
     }
 
     private void fail(Exception e) {
@@ -223,19 +217,30 @@ final class Recording {
     }
 
     private synchronized void receive(long ms, NativeImage image) {
-        try (image) {
-            if (stopped || movie == null) return;
-            int w = image.getWidth(), h = image.getHeight();
-            int[] pixels = image.getPixels();
+        if (stopped || movie == null) {image.close();busy.set(false);return;}
+        // Transfer ownership to the encoder. Avoid copying a full framebuffer on the render thread.
+        try {
             worker.execute(() -> {
-                try { movie.frame(ms, w, h, pixels); }
-                catch (Exception e) { fail(e); }
-                finally { busy.set(false); }
+                try (image) {
+                    int w=image.getWidth(),h=image.getHeight();
+                    int[] pixels=image.getPixels();
+                    if(!thumbTaken) {thumbTaken=true;writeThumbnail(w,h,pixels);}
+                    movie.frame(ms,w,h,pixels);
+                } catch(Exception e) {fail(e);}
+                finally {busy.set(false);}
             });
-        } catch (Exception e) {
-            busy.set(false);
-            fail(e);
+        } catch(RuntimeException e) {
+            image.close();busy.set(false);fail(e);
         }
+    }
+
+    private void writeThumbnail(int w,int h,int[] pixels) {
+        try {
+            var thumb=new java.awt.image.BufferedImage(320,180,java.awt.image.BufferedImage.TYPE_INT_RGB);
+            for(int y=0;y<180;y++)for(int x=0;x<320;x++)
+                thumb.setRGB(x,y,pixels[(y*h/180)*w+x*w/320]);
+            javax.imageio.ImageIO.write(thumb,"png",temp.resolve("thumb.png").toFile());
+        } catch(IOException e) { McCam.LOG.debug("Thumbnail unavailable",e); }
     }
 
     synchronized CompletableFuture<String> finish() {
