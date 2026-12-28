@@ -97,6 +97,7 @@ final class Platform {
         if(org.lwjgl.sdl.SDLMouse.SDL_SetWindowRelativeMouseMode(window(mc),mode==RELATIVE))
             mc.mouseHandler.mouseGrabbed=mode==RELATIVE;
     }
+    static boolean overlay(Minecraft mc) {return mc.gui.overlay()!=null;}
     static long window(Minecraft mc) {return mc.getWindow().handle();}
     static boolean capturePixels(Minecraft mc,Recording owner,long ms) {
         var target=mc.gameRenderer.mainRenderTarget();

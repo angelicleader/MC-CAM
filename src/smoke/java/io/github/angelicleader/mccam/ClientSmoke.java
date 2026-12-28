@@ -91,7 +91,7 @@ public final class ClientSmoke implements ClientModInitializer {
             case 1 -> {
                 if (mc.player == null || Platform.screen(mc) != null) return;
                 if(!sentPack){installPack(mc);sentPack=true;return;}
-                if(!packLoaded(mc))return;
+                if(Platform.overlay(mc) || !packLoaded(mc))return;
                 KeyMapping.click(mc.options.keySocialInteractions.getDefaultKey());
                 next();
             }
@@ -165,10 +165,12 @@ public final class ClientSmoke implements ClientModInitializer {
                 if (!(Platform.screen(mc) instanceof ReplayScreen replay))return;
                 var rs=replay.session();
                 if(rs.scene.packRefs.size()!=1)throw new AssertionError("Server resource pack not recorded");
-                if(!packLoaded(mc))return;
+                if(Platform.overlay(mc) || !packLoaded(mc))return;
                 editorTicks++;
                 if(editorTicks==40) {
                     var data=rs.scene;
+                    var model=mc.getResourceManager().getResource(Assets.id("minecraft:items/totem_of_undying.json")).orElseThrow();
+                    if(!model.sourcePackId().startsWith("server/"))throw new AssertionError("Wrong totem pack "+model.sourcePackId());
                     if(data.media==null || !data.media.hasAudio() || data.hud.isEmpty() || data.lens.isEmpty()
                             || data.sidebar.isEmpty() || data.messages.isEmpty() || data.labels.isEmpty()
                             || data.stacks.values().stream().noneMatch(i->i.json().contains("Test totem")))
@@ -279,13 +281,13 @@ public final class ClientSmoke implements ClientModInitializer {
                 press(mc,"Выход");
             }
             case 16 -> {
-                if (!(Platform.screen(mc) instanceof LibraryScreen) || ticks < 8) return;
+                if (!(Platform.screen(mc) instanceof LibraryScreen) || ticks < 8 || Platform.overlay(mc) || packLoaded(mc)) return;
                 press(mc, "Загрузить");
             }
             case 17 -> {
                 if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 15) return;
                 var rs = ((ReplayScreen)Platform.screen(mc)).session();
-                if(!packLoaded(mc))return;
+                if(Platform.overlay(mc) || !packLoaded(mc))return;
                 if (rs.project.keys.size()!=1 || rs.project.anchors.size()!=1 || rs.project.silhouettes.isEmpty())
                     throw new AssertionError("Lost edits after reopen");
                 press(mc,"Видео · V");

@@ -128,7 +128,7 @@ final class Recording {
         try {
             if (!initialScanDone) {
                 initialScanDone = true;
-                sampler.scanAllImmediate(ms, mc.player.blockPosition());
+                sampler.beginScan(ms, mc.player.blockPosition());
             }
             if (ms > lastTrack) {
                 sampler.track(ms, mc.player);
@@ -183,7 +183,7 @@ final class Recording {
     }
 
     void capture() {
-        if (!running() || error != null) return;
+        if (!running() || error != null || Platform.overlay(mc)) return;
         long at=elapsed();
         // In third person Camera.setup is detached. Never repeat the last first-person pose.
         var player=mc.player;

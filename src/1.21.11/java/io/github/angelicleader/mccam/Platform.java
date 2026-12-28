@@ -91,6 +91,7 @@ final class Platform {
     static void cursor(Minecraft mc,int mode) {
         org.lwjgl.glfw.GLFW.glfwSetInputMode(window(mc),org.lwjgl.glfw.GLFW.GLFW_CURSOR,mode);
     }
+    static boolean overlay(Minecraft mc) {return mc.getOverlay()!=null;}
     static long window(Minecraft mc) {return mc.getWindow().handle();}
     static boolean capturePixels(Minecraft mc,Recording owner,long ms) {
         var target=mc.getMainRenderTarget();

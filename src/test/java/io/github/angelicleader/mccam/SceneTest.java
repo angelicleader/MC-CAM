@@ -95,6 +95,27 @@ class SceneTest {
         assertEquals(0.5f, s.worldState(500).rainLevel(), 1e-3);
     }
 
+    @Test void v4HudWithNoArmorField() throws Exception {
+        Path file=temp.resolve("old-hud.mccam");
+        try (var out=new DataOutputStream(new java.util.zip.GZIPOutputStream(Files.newOutputStream(file)))) {
+            out.writeInt(MAGIC_V4);
+            out.writeByte(0);out.writeByte(0);out.writeBoolean(true);
+            out.writeUTF("minecraft:overworld");out.writeInt(-64);out.writeInt(384);
+            out.writeByte(4);out.writeLong(0);out.writeInt(1);
+            out.writeUTF("");out.writeUTF("Player");
+            out.write(new byte[42]);
+            for(int i=0;i<6;i++)out.writeUTF("");
+            out.writeByte(16);out.writeLong(0);out.writeByte(1);out.writeFloat(20);
+            out.writeByte(12);out.writeInt(3);out.writeFloat(.5f);
+            for(int i=0;i<9;i++)out.writeUTF("test"+i);
+            out.writeByte(0);out.writeLong(1000);
+        }
+        var scene=Scene.read(file);
+        assertFalse(scene.oldMix);
+        assertEquals(-1,scene.hud.get(0L).armor());
+        assertEquals("test8",scene.hud.get(0L).slots().get(8));
+    }
+
     @Test void v5CameraHudAndStyledEvents() throws Exception {
         Path path=temp.resolve("view.mccam");
         try(var w=new Scene.Writer(path,0,0,true)) {

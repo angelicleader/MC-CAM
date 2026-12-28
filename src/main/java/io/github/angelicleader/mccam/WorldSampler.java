@@ -133,7 +133,7 @@ final class WorldSampler {
         }
     }
 
-    void scanAllImmediate(long ms, BlockPos center) throws IOException {
+    void beginScan(long ms, BlockPos center) throws IOException {
         sweepBuffer.clear();
         Platform.forEachLoadedChunk(level, c -> {
             if (inRadius(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos()), center)) sweepBuffer.add(c);
@@ -144,6 +144,8 @@ final class WorldSampler {
             int dz = Platform.chunkZ(c.getPos()) - pcz;
             return dx * dx + dz * dz;
         }));
+        // Any loads queued during warmup also appear in the sorted snapshot.
+        pendingSet.clear();
         for (int i = 0; i < sweepBuffer.size(); i++) {
             LevelChunk c = sweepBuffer.get(i);
             long k = chunkKey(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos()));

@@ -16,6 +16,10 @@ final class Movie implements Closeable {
     private final ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
     private final ImageWriteParam params = writer.getDefaultWriteParam();
     private final Mixer audio;
+    private static final class FrameBytes extends ByteArrayOutputStream {
+        byte[] array(){ return buf; }
+    }
+    private final FrameBytes jpeg=new FrameBytes();
     private BufferedImage canvas, input;
     private long start, cluster = -1, sizePos, durationPos, segment, nextAudio, lastMs = -1;
     private record Cue(long time, long position) {}
@@ -85,7 +89,7 @@ final class Movie implements Closeable {
         }
         end(tracks);
     }
-    private void write(long ms, int track, byte[] bytes) throws IOException {
+    private void write(long ms, int track, byte[] bytes, int length) throws IOException {
         if (cluster < 0 || ms - cluster >= 2000) {
             if (cluster >= 0) end(sizePos);
             cluster = ms;
@@ -93,15 +97,16 @@ final class Movie implements Closeable {
             sizePos = open(0x1f43b675);
             num(0xe7,ms);
         }
-        id(0xa3); size(4L + bytes.length);
+        id(0xa3); size(4L + length);
         out.write(0x80 | track); out.writeShort((int)(ms - cluster)); out.write(0x80);
-        out.write(bytes);
+        out.write(bytes,0,length);
     }
     private void soundUntil(long end) throws IOException {
         if (audio == null) return;
         while (nextAudio < end) {
             int length = (int) Math.min(50, end - nextAudio);
-            write(nextAudio, 2, audio.mix(nextAudio, length));
+            byte[] pcm=audio.mix(nextAudio,length);
+            write(nextAudio,2,pcm,pcm.length);
             nextAudio += length;
         }
     }
@@ -148,13 +153,13 @@ final class Movie implements Closeable {
                 g.drawImage(input, (canvas.getWidth() - w) / 2, (canvas.getHeight() - h) / 2, w, h, null);
             } finally { g.dispose(); }
         }
-        var jpeg = new ByteArrayOutputStream();
+        jpeg.reset();
         try (var stream = new MemoryCacheImageOutputStream(jpeg)) {
             writer.setOutput(stream);
             writer.write(null, new IIOImage(canvas, null, null), params);
         }
         soundUntil(ms);
-        write(lastMs < 0 ? 0 : ms, 1, jpeg.toByteArray());
+        write(lastMs < 0 ? 0 : ms,1,jpeg.array(),jpeg.size());
         lastMs = ms;
     }
 

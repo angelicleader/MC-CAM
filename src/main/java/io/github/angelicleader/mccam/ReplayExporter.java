@@ -76,7 +76,7 @@ final class ReplayExporter {
     }
 
     void beforeFrame() {
-        if (done || finalized || inFlight) return;
+        if (done || finalized || inFlight || Platform.overlay(mc)) return;
         if (cancelled || frameIndex * 1000L >= duration * fps) {
             finalizeExport();
             return;
