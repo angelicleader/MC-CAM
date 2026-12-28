@@ -84,7 +84,18 @@ final class Platform {
     static void notify(Minecraft mc, String text) { mc.gui.setOverlayMessage(Component.literal(text), false); }
     static boolean hidden(Minecraft mc) { return mc.options.hideGui; }
     static void hidden(Minecraft mc, boolean value) { mc.options.hideGui = value; }
+    static final int RELATIVE=org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED;
+    static int cursorMode(Minecraft mc) {
+        return org.lwjgl.glfw.GLFW.glfwGetInputMode(window(mc),org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+    }
+    static void cursor(Minecraft mc,int mode) {
+        org.lwjgl.glfw.GLFW.glfwSetInputMode(window(mc),org.lwjgl.glfw.GLFW.GLFW_CURSOR,mode);
+    }
     static long window(Minecraft mc) {return mc.getWindow().getWindow();}
+    static boolean capturePixels(Minecraft mc,Recording owner,long ms) {
+        return false;
+    }
+
     static void capture(Minecraft mc, Consumer<NativeImage> consumer) {
         consumer.accept(Screenshot.takeScreenshot(mc.getMainRenderTarget()));
     }

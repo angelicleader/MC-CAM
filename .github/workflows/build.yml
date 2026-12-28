@@ -73,6 +73,12 @@ jobs:
           original=$(find "$HOME/Videos/MC-CAM" -name 'Original-*.mkv' -print -quit)
           ffmpeg -v error -xerror -i "$original" -f null -
           ffmpeg -v error -ss 1.7 -i "$original" -frames:v 1 run/original-export.png
+          if grep -F 'GPU readback unavailable' run/logs/latest.log; then exit 1; fi
+          # The middle of this forest view must contain terrain, even if HUD and sky rendered fine.
+          for shot in run/equipment.png run/first-person.png; do
+            ffmpeg -v error -i "$shot" -vf 'crop=iw*0.52:ih*0.34:iw*0.17:ih*0.40,format=gray' -f rawvideo - |
+              python3 -c 'import sys; p=sys.stdin.buffer.read(); edges=sum(abs(x-y)>12 for x,y in zip(p,p[1:])); print("scene contrast",edges/len(p)); assert edges>len(p)*0.022, "missing terrain"'
+          done
           for clip in "$video" "$rendered" "$original"; do
             ffmpeg -v error -i "$clip" -map 0:a:0 -f s16le - | python3 -c 'import sys; assert any(sys.stdin.buffer.read()), "empty sound track"'
           done

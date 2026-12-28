@@ -211,6 +211,7 @@ final class Recording {
         if (slot <= lastVideoSlot || !busy.compareAndSet(false, true)) return;
         lastVideoSlot = slot;
         try {
+            if(!useScreenshot && Platform.capturePixels(mc,this,ms))return;
             Platform.capture(mc, image -> receive(ms, image));
         } catch (Exception e) {
             busy.set(false);
@@ -231,21 +232,44 @@ final class Recording {
         error = e.getMessage() == null ? "Ошибка записи" : e.getMessage();
     }
 
+    // One in-flight frame owns these pixels until the encoder clears busy.
+    private int[] readback;
+    private boolean useScreenshot;
+
+    void receivePixels(long ms,int width,int height,java.nio.ByteBuffer mapped) {
+        if(stopped){busy.set(false);return;}
+        int size=Math.multiplyExact(width,height);
+        if(readback==null || readback.length!=size)readback=new int[size];
+        mapped.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(readback);
+        encode(ms,width,height,readback,null);
+    }
+
+    void retryWithScreenshot(Exception e) {
+        McCam.LOG.warn("GPU readback unavailable, switching to vanilla capture",e);
+        useScreenshot=true;
+        busy.set(false);
+    }
+
     private synchronized void receive(long ms, NativeImage image) {
-        if (stopped || movie == null) {image.close();busy.set(false);return;}
+        encode(ms,image.getWidth(),image.getHeight(),null,image);
+    }
+
+    private synchronized void encode(long ms,int w,int h,int[] raw,NativeImage image) {
+        if (stopped || movie == null) {if(image!=null)image.close();busy.set(false);return;}
         // Transfer ownership to the encoder. Avoid copying a full framebuffer on the render thread.
         try {
             worker.execute(() -> {
                 try (image) {
-                    int w=image.getWidth(),h=image.getHeight();
-                    int[] pixels=image.getPixels();
+                    int[] pixels=raw;
+                    if(image!=null)pixels=image.getPixels();
+                    else Movie.fromGpu(pixels,w,h);
                     if(!thumbTaken) {thumbTaken=true;writeThumbnail(w,h,pixels);}
                     movie.frame(ms,w,h,pixels);
                 } catch(Exception e) {fail(e);}
                 finally {busy.set(false);}
             });
         } catch(RuntimeException e) {
-            image.close();busy.set(false);fail(e);
+            if(image!=null)image.close();busy.set(false);fail(e);
         }
     }
 

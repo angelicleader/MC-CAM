@@ -106,6 +106,18 @@ final class Movie implements Closeable {
         }
     }
 
+    // GPU buffers store bottom-up RGBA. Flip and swap channels on the encoder thread.
+    static void fromGpu(int[] pixels,int width,int height) {
+        for(int y=0;y<(height+1)/2;y++) {
+            int top=y*width,bottom=(height-1-y)*width;
+            for(int x=0;x<width;x++) {
+                int a=pixels[top+x],b=pixels[bottom+x];
+                pixels[top+x]=0xff000000 | (b&0xff00) | ((b&255)<<16) | ((b>>>16)&255);
+                pixels[bottom+x]=0xff000000 | (a&0xff00) | ((a&255)<<16) | ((a>>>16)&255);
+            }
+        }
+    }
+
     private static void copyPixels(BufferedImage target,int[] argb) {
         // Both reusable images use packed TYPE_INT_RGB. The alpha byte is ignored.
         int[] rgb=((java.awt.image.DataBufferInt)target.getRaster().getDataBuffer()).getData();

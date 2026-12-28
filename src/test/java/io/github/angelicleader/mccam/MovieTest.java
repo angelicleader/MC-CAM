@@ -6,6 +6,12 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MovieTest {
+    @Test void bulkReadbackFlipsRowsAndSwapsRedBlue() {
+        int[] pixels={0x000000ff,0x00112233,0x00ff0000};
+        Movie.fromGpu(pixels,1,3);
+        assertArrayEquals(new int[]{0xff0000ff,0xff332211,0xffff0000},pixels);
+    }
+
     @Test void videoSurvivesResizeAndHasStereoTrack() throws Exception {
         Path path=Path.of("build/sample.mkv");
         int[] rgb=new int[320*180];

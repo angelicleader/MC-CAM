@@ -183,14 +183,13 @@ public final class ClientSmoke implements ClientModInitializer {
                 }
                 if(editorTicks==47) {
                     snapshot(mc,"equipment");
-                    long win=Platform.window(mc);
-                    int mode=org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+                    int mode=Platform.cursorMode(mc);
                     float startYaw=rs.yaw;
-                    if(!replay.click(155,99,0) || org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR)!=org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED)
+                    if(!replay.click(155,99,0) || Platform.cursorMode(mc)!=Platform.RELATIVE)
                         throw new AssertionError("Cursor not captured");
                     replay.drag(4155,99,0,4000,0);
                     replay.release(4155,99,0);
-                    if(Math.abs(rs.yaw-startYaw)<720 || org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR)!=mode)
+                    if(Math.abs(rs.yaw-startYaw)<720 || Platform.cursorMode(mc)!=mode)
                         throw new AssertionError("Unbounded camera drag or cursor restoration failed");
                     replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_F,true);
                 }

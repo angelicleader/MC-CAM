@@ -84,7 +84,39 @@ final class Platform {
     static void notify(Minecraft mc, String text) { mc.gui.setOverlayMessage(Component.literal(text), false); }
     static boolean hidden(Minecraft mc) { return mc.options.hideGui; }
     static void hidden(Minecraft mc, boolean value) { mc.options.hideGui = value; }
+    static final int RELATIVE=org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED;
+    static int cursorMode(Minecraft mc) {
+        return org.lwjgl.glfw.GLFW.glfwGetInputMode(window(mc),org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+    }
+    static void cursor(Minecraft mc,int mode) {
+        org.lwjgl.glfw.GLFW.glfwSetInputMode(window(mc),org.lwjgl.glfw.GLFW.GLFW_CURSOR,mode);
+    }
     static long window(Minecraft mc) {return mc.getWindow().handle();}
+    static boolean capturePixels(Minecraft mc,Recording owner,long ms) {
+        var target=mc.getMainRenderTarget();
+        var texture=target.getColorTexture();
+        int w=target.width,h=target.height;
+        if(texture==null || texture.getFormat().pixelSize()!=4 || w<=0 || h<=0)return false;
+        try {
+            var device=com.mojang.blaze3d.systems.RenderSystem.getDevice();
+            var encoder=device.createCommandEncoder();
+            var buffer=device.createBuffer(()->"MC-CAM readback",
+                    com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ |
+                    com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST,4L*w*h);
+            try {
+                encoder.copyTextureToBuffer(texture,buffer,0L,()->{
+                    try(buffer;var mapped=encoder.mapBuffer(buffer,true,false)) {
+                        owner.receivePixels(ms,w,h,mapped.data());
+                    } catch(Exception e){owner.retryWithScreenshot(e);}
+                },0);
+            } catch(RuntimeException e) {
+                buffer.close();
+                throw e;
+            }
+        } catch(RuntimeException e){owner.retryWithScreenshot(e);}
+        return true;
+    }
+
     static void capture(Minecraft mc, Consumer<NativeImage> consumer) {
         Screenshot.takeScreenshot(mc.getMainRenderTarget(), consumer);
     }

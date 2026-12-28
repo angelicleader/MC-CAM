@@ -6,7 +6,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import java.nio.file.Path;
-import org.lwjgl.glfw.GLFW;
 import java.util.*;
 import static com.mojang.blaze3d.platform.InputConstants.*;
 import static io.github.angelicleader.mccam.Project.*;
@@ -29,27 +28,25 @@ final class ReplayScreen extends Panel {
     private int lookButton=-1, cursorMode;
     private double pressX,pressY;
 
-    // GLFW supplies unbounded virtual coordinates while disabled and restores the cursor on release.
     private void beginLook(double x,double y,int button) {
-        long window=Platform.window(minecraft);
         pressX=x; pressY=y;
-        cursorMode=GLFW.glfwGetInputMode(window,GLFW.GLFW_CURSOR);
+        cursorMode=Platform.cursorMode(minecraft);
         lookButton=button;
         pressed=true;
         dragged=false;
-        GLFW.glfwSetInputMode(window,GLFW.GLFW_CURSOR,GLFW.GLFW_CURSOR_DISABLED);
+        Platform.cursor(minecraft,Platform.RELATIVE);
     }
 
     private void endLook() {
         if(!pressed)return;
         pressed=false;
         lookButton=-1;
-        GLFW.glfwSetInputMode(Platform.window(minecraft),GLFW.GLFW_CURSOR,cursorMode);
+        Platform.cursor(minecraft,cursorMode);
     }
 
     @Override public void tick() {
         super.tick();
-        if(pressed && GLFW.glfwGetWindowAttrib(Platform.window(minecraft),GLFW.GLFW_FOCUSED)==0) {
+        if(pressed && !minecraft.isWindowActive()) {
             endLook();
             held.clear();
         }
