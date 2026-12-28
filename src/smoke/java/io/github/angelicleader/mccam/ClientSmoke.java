@@ -10,6 +10,10 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import java.nio.file.Files;
 import java.util.Arrays;
 
@@ -82,7 +86,16 @@ public final class ClientSmoke implements ClientModInitializer {
                     var item=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING);
                     item.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Test totem"));
                     mc.player.getInventory().setItem(Platform.selected(mc.player),item);
+                    var ops=mc.level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+                    var armor=com.google.gson.JsonParser.parseString("""
+                            {"id":"minecraft:leather_chestplate","count":1,"components":{"minecraft:dyed_color":45055}}
+                            """);
+                    mc.player.setItemSlot(EquipmentSlot.CHEST,ItemStack.CODEC.parse(ops,armor).getOrThrow());
                     var board=mc.level.getScoreboard();
+                    var team=board.addPlayerTeam("testVIP");
+                    team.setPlayerPrefix(Component.literal("[VIP] ").withStyle(net.minecraft.ChatFormatting.GOLD));
+                    team.setPlayerSuffix(Component.literal(" [Test]").withStyle(net.minecraft.ChatFormatting.AQUA));
+                    board.addPlayerToTeam(mc.player.getName().getString(),team);
                     var objective=board.addObjective("test",net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
                             net.minecraft.network.chat.Component.literal("MC-CAM Test"),
                             net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER,false,null);
@@ -91,7 +104,8 @@ public final class ClientSmoke implements ClientModInitializer {
                 }
                 if (ticks == 18 || ticks == 40) mc.getSoundManager().play(
                         net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-                                net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1f));
+                                ticks==18 ? net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_STRONG
+                                          : net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_WEAK, 1f));
                 if (ticks < 70) return;
                 if (!McCam.active()) throw new IllegalStateException("Capture inactive");
                 Platform.open(mc, new PauseScreen(true));
@@ -128,13 +142,23 @@ public final class ClientSmoke implements ClientModInitializer {
                             || data.stacks.values().stream().noneMatch(i->i.json().contains("Test totem")))
                         throw new AssertionError("Missing video, audio, HUD, label, camera, scoreboard, chat or item");
                     snapshot(mc,"replay");
+                    if(data.labels.values().stream().flatMap(labels->labels.values().stream())
+                            .noneMatch(label->label.contains("[VIP]") && label.contains("[Test]")))
+                        throw new AssertionError("Missing prefix or suffix");
+                    if(data.sounds.stream().noneMatch(s->s.path().contains("attack")))
+                        throw new AssertionError("Missing attack sound");
                     rs.applyAt(1700,true);
+                }
+                if(editorTicks==47) {
+                    snapshot(mc,"equipment");
                     replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_F,true);
                 }
                 if(editorTicks==58) {
                     if(rs.fov<90 || rs.fov>100)throw new AssertionError("FOV "+rs.fov);
                     if(!mc.player.getMainHandItem().getHoverName().getString().contains("Test totem"))
                         throw new AssertionError("Hand missing");
+                    var dye=mc.player.getItemBySlot(EquipmentSlot.CHEST).get(DataComponents.DYED_COLOR);
+                    if(dye==null || dye.rgb()!=45055)throw new AssertionError("Missing armor color");
                     snapshot(mc,"first-person");
                     replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_V,true);
                 }
