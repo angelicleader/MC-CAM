@@ -10,9 +10,10 @@ public final class Scene {
     static final int MAGIC_V1 = 0x4d434301;
     static final int MAGIC_V2 = 0x4d434302;
     static final int MAGIC_V3 = 0x4d434303;
-    static final int MAGIC = 0x4d434304;
+    static final int MAGIC_V4 = 0x4d434304;
+    static final int MAGIC = 0x4d434305;
     public record Lens(long ms, double x, double y, double z, float yaw, float pitch, float fov) {}
-    record Hud(int selected, float health, int food, int xp, float progress, List<String> slots) {}
+    record Hud(int selected, float health, int food, int xp, float progress, int armor, List<String> slots) {}
     record StackData(String base, String json) {}
     final NavigableMap<Long,List<String>> sidebar=new TreeMap<>();
     final NavigableMap<Long,List<String>> messages=new TreeMap<>();
@@ -239,7 +240,7 @@ public final class Scene {
         void hud(long ms,Hud h) throws IOException {
             out.writeByte(16); out.writeLong(ms);
             out.writeByte(h.selected); out.writeFloat(h.health); out.writeByte(h.food);
-            out.writeInt(h.xp); out.writeFloat(h.progress);
+            out.writeInt(h.xp); out.writeFloat(h.progress); out.writeByte(Math.clamp(h.armor,0,30));
             for(String item:h.slots) out.writeUTF(item);
         }
 
@@ -670,7 +671,7 @@ public final class Scene {
         return end;
     }
 
-    private long readStream(DataInputStream in, boolean v3) throws IOException {
+    private long readStream(DataInputStream in, boolean v3, boolean v5) throws IOException {
         time = check(in.readUnsignedByte(), 0, 3);
         weather = check(in.readUnsignedByte(), 0, 2);
         fog = in.readBoolean();
@@ -820,12 +821,13 @@ public final class Scene {
                     float hp=in.readFloat();
                     int food=in.readUnsignedByte(),xp=in.readInt();
                     float progress=in.readFloat();
+                    int armor=v5?check(in.readUnsignedByte(),0,30):-1;
                     if(!Float.isFinite(hp+progress))throw new IOException("Некорректный HUD");
                     List<String> slots=new ArrayList<>(9);
                     for(int i=0;i<9;i++){
                         String id=in.readUTF();slots.add(id);budget-=2L*id.length();
                     }
-                    hud.put(ms,new Hud(slot,hp,food,xp,progress,slots));
+                    hud.put(ms,new Hud(slot,hp,food,xp,progress,armor,slots));
                     budget-=640;
                 }
                 case 17 -> {
@@ -855,12 +857,12 @@ public final class Scene {
         Scene s = new Scene();
         try (var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file), 65536)))) {
             int version = in.readInt();
-            if (version != MAGIC && version != MAGIC_V3 && version != MAGIC_V2 && version != MAGIC_V1)
+            if (version != MAGIC && version != MAGIC_V4 && version != MAGIC_V3 && version != MAGIC_V2 && version != MAGIC_V1)
                 throw new IOException("Неизвестный формат Game.mccam");
-            s.oldMix=version!=MAGIC;
+            s.oldMix=version!=MAGIC && version!=MAGIC_V4;
             long end = switch (version) {
-                case MAGIC, MAGIC_V3 -> s.readStream(in, true);
-                case MAGIC_V2 -> s.readStream(in, false);
+                case MAGIC, MAGIC_V4, MAGIC_V3 -> s.readStream(in, true, version==MAGIC);
+                case MAGIC_V2 -> s.readStream(in, false, false);
                 default -> s.readOld(in);
             };
             if (end < s.duration || s.frames.isEmpty() || in.read() != -1)

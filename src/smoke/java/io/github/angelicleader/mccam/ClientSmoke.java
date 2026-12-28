@@ -91,6 +91,7 @@ public final class ClientSmoke implements ClientModInitializer {
                             {"id":"minecraft:leather_chestplate","count":1,"components":{"minecraft:dyed_color":45055}}
                             """);
                     mc.player.setItemSlot(EquipmentSlot.CHEST,ItemStack.CODEC.parse(ops,armor).getOrThrow());
+                    mc.player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR).setBaseValue(12);
                     var board=mc.level.getScoreboard();
                     var team=board.addPlayerTeam("testVIP");
                     team.setPlayerPrefix(Component.literal("[VIP] ").withStyle(net.minecraft.ChatFormatting.GOLD));
@@ -159,6 +160,7 @@ public final class ClientSmoke implements ClientModInitializer {
                         throw new AssertionError("Hand missing");
                     var dye=mc.player.getItemBySlot(EquipmentSlot.CHEST).get(DataComponents.DYED_COLOR);
                     if(dye==null || dye.rgb()!=45055)throw new AssertionError("Missing armor color");
+                    if(mc.player.getArmorValue()<12)throw new AssertionError("Missing HUD armor points");
                     snapshot(mc,"first-person");
                     replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_V,true);
                 }
@@ -173,7 +175,7 @@ public final class ClientSmoke implements ClientModInitializer {
                     rs.project.names = visible;
                     rs.applyAt(rs.ms, true);
                     var team = mc.level.getScoreboard().getPlayersTeam(rs.players.getFirst());
-                    if (visible != (team == null)) throw new AssertionError("Incorrect nametag team");
+                    if (team==null || visible != (team.getNameTagVisibility()==net.minecraft.world.scores.Team.Visibility.ALWAYS)) throw new AssertionError("Incorrect nametag team");
                 }
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_M, true);
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_K, true);

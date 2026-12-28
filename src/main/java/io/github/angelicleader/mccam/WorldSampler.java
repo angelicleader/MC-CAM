@@ -409,7 +409,7 @@ final class WorldSampler {
         var hotbar=new ArrayList<String>(9);
         for(int i=0;i<9;i++) hotbar.add(item(slots,6+i,local.getInventory().getItem(i)));
         Hud hud=new Hud(Platform.selected(local),local.getHealth(),local.getFoodData().getFoodLevel(),
-                local.experienceLevel,local.experienceProgress,hotbar);
+                local.experienceLevel,local.experienceProgress,local.getArmorValue(),hotbar);
         if(!hud.equals(previousHud)) {
             sink.submit(w->w.hud(ms,hud));
             previousHud=hud;

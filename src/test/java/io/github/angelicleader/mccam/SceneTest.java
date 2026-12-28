@@ -95,7 +95,7 @@ class SceneTest {
         assertEquals(0.5f, s.worldState(500).rainLevel(), 1e-3);
     }
 
-    @Test void v4CameraHudAndStyledEvents() throws Exception {
+    @Test void v5CameraHudAndStyledEvents() throws Exception {
         Path path=temp.resolve("view.mccam");
         try(var w=new Scene.Writer(path,0,0,true)) {
             w.frame(0,List.of(new Actor("Recorder",1,2,3,179,0)));
@@ -104,7 +104,7 @@ class SceneTest {
             w.lens(new Lens(100,120,2,3,-60,10,90));
             w.label(10,"Recorder","VIP");
             w.stack("#0","minecraft:diamond","{}");
-            w.hud(12,new Hud(2,17,18,3,.4f,Collections.nCopies(9,"#0")));
+            w.hud(12,new Hud(2,17,18,3,.4f,13,Collections.nCopies(9,"#0")));
             w.message(80,"first");w.message(80,"second");
             w.sidebar(80,List.of("score","10"));
             w.finish(125);
@@ -115,6 +115,7 @@ class SceneTest {
         assertEquals(94,data.lensAt(20).fov(),.0001);
         assertEquals(2,data.lensAt(75).x(),.0001);
         assertEquals(120,data.lensAt(100).x(),.0001);
+        assertEquals(13,data.hud.floorEntry(50L).getValue().armor());
         assertEquals(17,data.hud.floorEntry(50L).getValue().health(),.1);
         assertEquals("VIP",data.labels.get("Recorder").get(10L));
         assertEquals("minecraft:diamond",data.stacks.get("#0").base());

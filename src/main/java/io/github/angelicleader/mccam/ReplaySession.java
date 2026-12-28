@@ -103,22 +103,13 @@ public final class ReplaySession implements AutoCloseable {
     private final Set<Long> installedChunks = new HashSet<>();
     private final List<Assets.RegisteredSkin> registeredSkins = new ArrayList<>();
     private final Map<String, PlayerInfo> playerInfos = new HashMap<>();
-    Component visibleLabel(Actor actor) {
-        var rp=remotePlayers.get(actor.name());
-        if (rp==null || actor.invisible() || actor.crouch()) return null;
-        Vec3 from=new Vec3(x,y,z),to=new Vec3(actor.x(),actor.eyeY(),actor.z());
-        if(from.distanceToSqr(to)>64*64 || level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,viewer)).getType()!=HitResult.Type.MISS) return null;
-        return rp.getDisplayName();
-    }
-
     private final Map<String,Component> labelCache=new HashMap<>();
     private final Map<String,ItemStack> itemCache=new HashMap<>();
     private boolean playerHud;
     private final Map<String, RemotePlayer> remotePlayers = new HashMap<>();
     private final Map<String, Integer> prevSwing = new HashMap<>();
     private final Map<Integer, Entity> spawnedEntities = new HashMap<>();
-    private final PlayerTeam noNameTeam;
+    private final PlayerTeam labelTeam;
     public static Scene.Lens lockedCamera() {
         ReplaySession s=current;
         return s==null?null:new Lens(s.ms,s.x,s.y,s.z,s.yaw,s.pitch,s.fov);
@@ -187,10 +178,10 @@ public final class ReplaySession implements AutoCloseable {
 
         // Vanilla scoreboard team for toggling player nametags without extra mixins.
         Scoreboard sb = level.getScoreboard();
-        PlayerTeam t = sb.getPlayerTeam("mccam_nonames");
-        if (t == null) t = sb.addPlayerTeam("mccam_nonames");
+        PlayerTeam t = sb.getPlayerTeam("mccam_players");
+        if (t == null) t = sb.addPlayerTeam("mccam_players");
         t.setNameTagVisibility(Team.Visibility.NEVER);
-        this.noNameTeam = t;
+        this.labelTeam = t;
 
         // Register all recorded player skins as offline DynamicTextures + PlayerInfo entries.
         int skinIndex = 0;
@@ -478,6 +469,8 @@ public final class ReplaySession implements AutoCloseable {
     private void syncPlayers(boolean snap) {
         Set<String> present = new HashSet<>(actors.size() * 2);
         Scoreboard sb = level.getScoreboard();
+        var visibility=project.names ? Team.Visibility.ALWAYS : Team.Visibility.NEVER;
+        if(labelTeam.getNameTagVisibility()!=visibility) labelTeam.setNameTagVisibility(visibility);
         for (Actor a : actors) {
             String name = a.name();
             if (project.hidden.contains(name)) continue;
@@ -559,10 +552,8 @@ public final class ReplaySession implements AutoCloseable {
             setSlotIfChanged(rp, EquipmentSlot.LEGS, a.legs());
             setSlotIfChanged(rp, EquipmentSlot.FEET, a.boots());
 
-            // Nametag visibility via scoreboard team.
-            PlayerTeam team = sb.getPlayersTeam(name);
-            if (!project.names && team == null) sb.addPlayerToTeam(name, noNameTeam);
-            else if (project.names && team == noNameTeam) sb.removePlayerFromTeam(name, noNameTeam);
+            // Explicit visibility lets Minecraft render depth-aware names even with the HUD hidden.
+            if(sb.getPlayersTeam(name)!=labelTeam) sb.addPlayerToTeam(name,labelTeam);
         }
         Iterator<Map.Entry<String, RemotePlayer>> it = remotePlayers.entrySet().iterator();
         while (it.hasNext()) {
@@ -589,6 +580,21 @@ public final class ReplaySession implements AutoCloseable {
     private void setSlotIfChanged(LivingEntity entity, EquipmentSlot slot, String itemId) {
         ItemStack next=item(itemId);
         if(!ItemStack.matches(entity.getItemBySlot(slot),next)) entity.setItemSlot(slot,next.copy());
+    }
+
+    private int armorPoints;
+
+    static int armorPoints() { return current==null ? 0 : current.armorPoints; }
+
+    private int equipmentArmor() {
+        double[] points={0};
+        for(var slot:EquipmentSlot.values()) {
+            viewer.getItemBySlot(slot).forEachModifier(slot,(attribute,modifier)->{
+                if(attribute.equals(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR))
+                    points[0]+=modifier.amount();
+            });
+        }
+        return Math.clamp((int)Math.floor(points[0]),0,30);
     }
 
     private void syncHud() {
@@ -623,6 +629,7 @@ public final class ReplaySession implements AutoCloseable {
             setSlotIfChanged(viewer,EquipmentSlot.FEET,a.boots());
             break;
         }
+        armorPoints=own && h.armor()>=0 ? h.armor() : equipmentArmor();
     }
 
     private void syncEntities(boolean snap) {

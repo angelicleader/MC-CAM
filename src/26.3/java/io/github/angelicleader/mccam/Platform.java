@@ -88,6 +88,7 @@ final class Platform {
     static void notify(Minecraft mc, String text) { mc.gui.hud.setOverlayMessage(Component.literal(text), false); }
     static boolean hidden(Minecraft mc) { return mc.gui.hud.isHidden(); }
     static void hidden(Minecraft mc, boolean value) { if (hidden(mc) != value) mc.gui.hud.toggle(); }
+    static long window(Minecraft mc) {return mc.getWindow().handle();}
     static void capture(Minecraft mc, Consumer<NativeImage> consumer) {
         Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), consumer);
     }
@@ -155,6 +156,7 @@ final class Platform {
         mc.setLevel(level);
         LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(),
                 Input.EMPTY, false, ChatAbilities.NO_RESTRICTIONS, new ItemActivation()) {
+            @Override public int getArmorValue() {return ReplaySession.armorPoints();}
             // The offline camera player is not ticked by the server, so its swap timer stays at zero.
             @Override public float getItemSwapScale(float partialTick) {return 1f;}
         };

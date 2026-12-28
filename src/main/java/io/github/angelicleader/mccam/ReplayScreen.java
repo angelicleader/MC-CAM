@@ -685,15 +685,6 @@ final class ReplayScreen extends Panel {
 
     private void recordedHud() {
         if(p.original)return;
-        if(!p.hud && p.names) for(Actor a:session.actors) {
-            var pt=session.project(a.x(),a.eyeY()+0.56,a.z(),width,height);
-            if(pt==null||pt[0]<0||pt[0]>=width||pt[1]<10||pt[1]>=height)continue;
-            Component name=session.visibleLabel(a);
-            if(name==null)continue;
-            int w=font.width(name),x=pt[0]-w/2,y=pt[1]-9;
-            fill(x-2,y-1,w+4,10,0x77000000);
-            styled(name,x,y);
-        }
         if(!p.hud)return;
         var board=scene.sidebar.floorEntry(session.ms);
         if(board!=null && !board.getValue().isEmpty()) {

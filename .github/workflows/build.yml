@@ -44,12 +44,23 @@ jobs:
         run: |
           sudo apt-get install -y -qq xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri
           mkdir -p run
-          if [ "${{ matrix.minecraft }}" = "1.21.11" ]; then
-            curl -fsSL --retry 3 'https://cdn.modrinth.com/data/AANobbMI/versions/RB7CDjTS/sodium-fabric-0.8.15-beta.1%2Bmc1.21.11.jar' -o build/sodium.jar
-            echo "9d4270f5cff0a128bcadbf74f272c2de53fbe30389f307273bbcbaafdc30618ab30eea5f51b8bb7f95c0a17066c3f14c9323a7082cc809afd14994c7767534fa  build/sodium.jar" | sha512sum -c -
-          fi
+          case "${{ matrix.minecraft }}" in
+            1.21.4)
+              file=c3YkZvne/sodium-fabric-0.6.13%2Bmc1.21.4.jar
+              hash=2c72ca2ddfd27e29ff6c24fccdf6f3d80857bd1014c707017f96cb4a424f94918e53ba21d85f22e3c9171803f8d2c12c99ae857d38d8e85546cc65960b95a2f1 ;;
+            1.21.11)
+              file=RB7CDjTS/sodium-fabric-0.8.15-beta.1%2Bmc1.21.11.jar
+              hash=9d4270f5cff0a128bcadbf74f272c2de53fbe30389f307273bbcbaafdc30618ab30eea5f51b8bb7f95c0a17066c3f14c9323a7082cc809afd14994c7767534fa ;;
+            26.3)
+              file=WpLMZKBh/sodium-fabric-0.9.4%2Bmc26.3.jar
+              hash=d606baea4b347afd1b210e0d27a465946e0ca0a78af61dd25b620c54637e68bdb5bd2075ad9d58b14f859e7ed837babffd746ee3b51fe4e02c00aa09650d0c3b ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 "https://cdn.modrinth.com/data/AANobbMI/versions/$file" -o build/sodium.jar
+          echo "$hash  build/sodium.jar" | sha512sum -c -
           printf 'onboardAccessibility:false\ntutorialStep:none\nrenderDistance:5\nsimulationDistance:5\nmaxFps:30\npauseOnLostFocus:false\n' > run/options.txt
           timeout 340 xvfb-run -a gradle runClient -Psmoke -Pminecraft_version=${{ matrix.minecraft }} --console=plain
+          grep -E '[- ] sodium [0-9]' run/logs/latest.log
           grep -q 'MC-CAM smoke passed' run/logs/latest.log
           video=$(find "$HOME/Videos/MC-CAM" -name Video.mkv -print -quit)
           ffmpeg -v error -xerror -i "$video" -f null -
