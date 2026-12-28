@@ -149,7 +149,10 @@ final class Platform {
         ((PacketListenerAccess) listener).mccamSetLevel(level);
         ((PacketListenerAccess) listener).mccamSetLevelData(levelData);
         mc.setLevel(level);
-        LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(), Input.EMPTY, false);
+        LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(), Input.EMPTY, false) {
+            // The offline camera player is not ticked by the server, so its swap timer stays at zero.
+            @Override public float getItemSwapScale(float partialTick) {return 1f;}
+        };
         viewer.setId(-1000);
         viewer.noPhysics = true;
         viewer.setNoGravity(true);

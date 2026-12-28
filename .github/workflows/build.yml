@@ -59,7 +59,10 @@ jobs:
           rendered=$(find "$HOME/Videos/MC-CAM" -name 'Export-*.mkv' -print -quit)
           ffmpeg -v error -xerror -i "$rendered" -f null -
           ffmpeg -v error -i "$rendered" -frames:v 1 run/export.png
-          for clip in "$video" "$rendered"; do
+          original=$(find "$HOME/Videos/MC-CAM" -name 'Original-*.mkv' -print -quit)
+          ffmpeg -v error -xerror -i "$original" -f null -
+          ffmpeg -v error -ss 1.7 -i "$original" -frames:v 1 run/original-export.png
+          for clip in "$video" "$rendered" "$original"; do
             ffmpeg -v error -i "$clip" -map 0:a:0 -f s16le - | python3 -c 'import sys; assert any(sys.stdin.buffer.read()), "empty sound track"'
           done
           python3 -c 'import json,pathlib; p=json.loads(next((pathlib.Path.home()/"Videos"/"MC-CAM").glob("*/Project.json")).read_text()); assert p["pins"] and p["keys"] and p["anchors"] and p["silhouettes"] and p["blocks"]'

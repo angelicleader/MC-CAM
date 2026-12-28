@@ -106,6 +106,12 @@ final class Movie implements Closeable {
         }
     }
 
+    private static void copyPixels(BufferedImage target,int[] argb) {
+        // Both reusable images use packed TYPE_INT_RGB. The alpha byte is ignored.
+        int[] rgb=((java.awt.image.DataBufferInt)target.getRaster().getDataBuffer()).getData();
+        System.arraycopy(argb,0,rgb,0,rgb.length);
+    }
+
     void frame(long ms, int width, int height, int[] pixels) throws IOException {
         if (ms <= lastMs) return;
         if (canvas == null) {
@@ -116,11 +122,11 @@ final class Movie implements Closeable {
             header(w, h);
         }
         if (canvas.getWidth() == width && canvas.getHeight() == height) {
-            canvas.setRGB(0, 0, width, height, pixels, 0, width);
+            copyPixels(canvas,pixels);
         } else {
             if (input == null || input.getWidth() != width || input.getHeight() != height)
                 input = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            input.setRGB(0, 0, width, height, pixels, 0, width);
+            copyPixels(input,pixels);
             var g = canvas.createGraphics();
             try {
                 g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);

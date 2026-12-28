@@ -163,7 +163,7 @@ final class ReplayExporter {
                     if (!cancelled) movie.finish(duration);
                 }
                 if (!cancelled) {
-                    String name = "Export-" + LocalDateTime.now().format(STAMP) + ".mkv";
+                    String name = (original?"Original-":"Export-") + LocalDateTime.now().format(STAMP) + ".mkv";
                     Files.move(tempFile, sceneFile.resolveSibling(name));
                     message = "Готово · " + name;
                 } else if (!message.startsWith("Ошибка")) {

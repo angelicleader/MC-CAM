@@ -39,6 +39,7 @@ final class WorldSampler {
     private final Map<Cell, Integer> beHashes = new HashMap<>();
     private final Set<Long> pendingSet = new LinkedHashSet<>();
     private final List<LevelChunk> sweepBuffer = new ArrayList<>();
+    private int skinReads;
     private final Map<String, String> skins = new HashMap<>();
     private long lastSkin = -2000;
     private long lastWorldState = -2000;
@@ -153,6 +154,14 @@ final class WorldSampler {
     }
 
     void scan(long ms, BlockPos center) throws IOException {
+        int cx0=center.getX()>>4,cz0=center.getZ()>>4;
+        if(maxRadius>0 && (cx0!=lastChunkX || cz0!=lastChunkZ)) {
+            lastChunkX=cx0;lastChunkZ=cz0;
+            Platform.forEachLoadedChunk(level,c->{
+                int cx=Platform.chunkX(c.getPos()),cz=Platform.chunkZ(c.getPos());
+                if(inRadius(cx,cz,center) && !seenChunks.contains(chunkKey(cx,cz))) enqueue(cx,cz);
+            });
+        }
         if (pendingSet.isEmpty()) return;
         long deadline = System.nanoTime() + 1_000_000L;
         Iterator<Long> it = pendingSet.iterator();
@@ -256,6 +265,7 @@ final class WorldSampler {
     private final Map<String,Seen[]> loadouts=new HashMap<>();
     private final Map<String,String> encoded=new HashMap<>();
     private final Map<String,Component> labels=new HashMap<>();
+    private int lastChunkX=Integer.MIN_VALUE,lastChunkZ;
     private Hud previousHud;
     private List<Component> lastSidebar=List.of();
 
@@ -322,6 +332,10 @@ final class WorldSampler {
 
     private void label(AbstractClientPlayer player,String name,long ms) throws IOException {
         Component display=player.getDisplayName();
+        var connection=net.minecraft.client.Minecraft.getInstance().getConnection();
+        var info=connection==null?null:connection.getPlayerInfo(player.getUUID());
+        if(info!=null && info.getTabListDisplayName()!=null && display!=null && display.getString().equals(name))
+            display=info.getTabListDisplayName();
         if(display==null || display.equals(labels.get(name)))return;
         labels.put(name,display.copy());
         try {
@@ -335,10 +349,11 @@ final class WorldSampler {
         String name = p.getName().getString();
         var slots=loadouts.computeIfAbsent(name,k->new Seen[15]);
         if(tickCounter%5==1 || !labels.containsKey(name))label(p,name,ms);
-        if (ms - lastSkin >= 2000 || !skins.containsKey(name)) {
+        if (skinReads<2 && (ms - lastSkin >= 2000 || !skins.containsKey(name))) {
             skins.putIfAbsent(name,"");
             var id = Assets.skin(p);
             if (id != null && !id.toString().equals(skins.get(name))) {
+                skinReads++;
                 Skin skin = Assets.readSkin(p, id);
                 if (skin != null) {
                     sink.submit(w -> w.skin(name, skin));
@@ -372,6 +387,7 @@ final class WorldSampler {
 
     void track(long ms, AbstractClientPlayer local) throws IOException {
         tickCounter++;
+        skinReads=0;
         if(tickCounter%4==1 && Settings.Option.HUD.value==0)scoreboard(ms);
         // Record world time/weather dynamically.
         long dt = Assets.dayTime(level);

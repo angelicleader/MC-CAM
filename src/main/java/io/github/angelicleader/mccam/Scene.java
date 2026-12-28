@@ -169,6 +169,7 @@ public final class Scene {
             executor.execute(() -> {
                 try { task.run(writer); }
                 catch (IOException ex) { error = ex; }
+                catch (RuntimeException ex) {error=new IOException("Scene encoding failed",ex);}
             });
         }
 

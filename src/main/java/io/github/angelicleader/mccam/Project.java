@@ -110,7 +110,7 @@ final class Project {
         anchors.add(new Anchor(t,source));sort();return true;
     }
     List<Mixer.Sound> timedAudio(Scene data) {
-        if(anchors.isEmpty())return data.sounds;
+        if(anchors.stream().allMatch(k->k.ms==k.source))return data.sounds;
         List<Mixer.Sound> events=new ArrayList<>();
         long a=0,b=0;
         int n=0;

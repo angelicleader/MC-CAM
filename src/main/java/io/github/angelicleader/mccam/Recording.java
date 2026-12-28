@@ -57,7 +57,7 @@ final class Recording {
         int q = QUALITY.value;
         recordVideo = q > 0;
         fps = recordVideo ? new int[]{0, 24, 30, 30, 60, 30}[q] : 0;
-        mixer = SOUND.value == 0 ? new Mixer(Effects::decode) : null;
+        mixer = recordVideo && SOUND.value == 0 ? new Mixer(Effects::decode) : null;
         String dim = Assets.dimensionId(world);
         var rawStream = new Scene.Writer(temp.resolve("Game.mccam"), TIME.value, WEATHER.value,
                 FOG.value == 0 && fog, dim, world.getMinY(), world.getHeight());
@@ -167,7 +167,9 @@ final class Recording {
     }
 
     void sound(SoundInstance s) {
-        if (!mc.isSameThread() || !running()) return;
+        if (stopped || SOUND.value!=0)return;
+        if (!mc.isSameThread()) {mc.execute(()->sound(s));return;}
+        if (!running()) return;
         try {
             Mixer.Sound sound = Effects.event(mc, s, elapsed());
             if (sound != null) {

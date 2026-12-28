@@ -103,6 +103,15 @@ public final class ReplaySession implements AutoCloseable {
     private final Set<Long> installedChunks = new HashSet<>();
     private final List<Assets.RegisteredSkin> registeredSkins = new ArrayList<>();
     private final Map<String, PlayerInfo> playerInfos = new HashMap<>();
+    Component visibleLabel(Actor actor) {
+        var rp=remotePlayers.get(actor.name());
+        if (rp==null || actor.invisible() || actor.crouch()) return null;
+        Vec3 from=new Vec3(x,y,z),to=new Vec3(actor.x(),actor.eyeY(),actor.z());
+        if(from.distanceToSqr(to)>64*64 || level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,viewer)).getType()!=HitResult.Type.MISS) return null;
+        return rp.getDisplayName();
+    }
+
     private final Map<String,Component> labelCache=new HashMap<>();
     private final Map<String,ItemStack> itemCache=new HashMap<>();
     private boolean playerHud;
@@ -420,6 +429,8 @@ public final class ReplaySession implements AutoCloseable {
         viewer.setXRot(this.pitch);
         viewer.setYHeadRot(this.yaw);
         viewer.yBodyRot = this.yaw;
+        viewer.xBob=viewer.xBobO=this.pitch;
+        viewer.yBob=viewer.yBobO=this.yaw;
         Platform.setOldPosRot(viewer, this.x, vy, this.z, this.yaw, this.pitch);
         syncHud();
         Platform.hidden(mc, !project.hud);
@@ -511,13 +522,13 @@ public final class ReplaySession implements AutoCloseable {
                 rp.yBodyRotO = a.body();
                 rp.walkAnimation.setSpeed(0f);
             } else {
-                rp.xo = rp.getX(); rp.yo = rp.getY(); rp.zo = rp.getZ();
-                rp.xOld = rp.getX(); rp.yOld = rp.getY(); rp.zOld = rp.getZ();
-                rp.yRotO = rp.getYRot(); rp.xRotO = rp.getXRot();
-                rp.yHeadRotO = rp.getYHeadRot(); rp.yBodyRotO = rp.yBodyRot;
                 float moveSpeed = (float) Math.min(1.0, dist * 4.5);
                 Platform.updateWalk(rp.walkAnimation, moveSpeed);
             }
+            // Scene.actors already interpolates to the render timestamp. Do not interpolate a second time.
+            Platform.setOldPosRot(rp,a.x(),a.y(),a.z(),a.yaw(),a.pitch());
+            rp.yHeadRotO=a.headYaw();
+            rp.yBodyRotO=a.body();
             rp.setPos(a.x(), a.y(), a.z());
             rp.setYRot(a.yaw());
             rp.setXRot(a.pitch());
@@ -599,7 +610,7 @@ public final class ReplaySession implements AutoCloseable {
             if(!ItemStack.matches(viewer.getInventory().getItem(i),stack))viewer.getInventory().setItem(i,stack.copy());
         }
         if(own) {
-            viewer.setHealth(h.health());
+            viewer.setHealth(Math.max(0.5f,h.health()));
             viewer.getFoodData().setFoodLevel(h.food());
             viewer.experienceLevel=h.xp(); viewer.experienceProgress=h.progress();
         }
@@ -756,10 +767,6 @@ public final class ReplaySession implements AutoCloseable {
         return new int[]{u, v};
     }
 
-    void tick() {
-        // Keep replay world synchronized every render frame.
-    }
-
     void beforeFrame() {
         if (closed) return;
         // Re-assert camera entity position right before rendering so Minecraft never drifts it.
@@ -770,6 +777,8 @@ public final class ReplaySession implements AutoCloseable {
         viewer.setXRot(this.pitch);
         viewer.setYHeadRot(this.yaw);
         viewer.yBodyRot = this.yaw;
+        viewer.xBob=viewer.xBobO=this.pitch;
+        viewer.yBob=viewer.yBobO=this.yaw;
         Platform.setOldPosRot(viewer, this.x, vy, this.z, this.yaw, this.pitch);
     }
 

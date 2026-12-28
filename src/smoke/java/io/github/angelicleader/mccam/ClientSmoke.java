@@ -222,6 +222,19 @@ public final class ClientSmoke implements ClientModInitializer {
                 var rs = ((ReplayScreen)Platform.screen(mc)).session();
                 if (rs.project.keys.size()!=1 || rs.project.anchors.size()!=1 || rs.project.silhouettes.isEmpty())
                     throw new AssertionError("Lost edits after reopen");
+                press(mc,"Видео · V");
+            }
+            case 18 -> {
+                if(ticks<8)return;
+                press(mc,"Экспорт");
+            }
+            case 19 -> press(mc,"Начать рендер");
+            case 20 -> {
+                if(ticks<10 || !((ReplayScreen)Platform.screen(mc)).exportFinished())return;
+                try(var dirs=Files.walk(Recording.LIBRARY)) {
+                    if(dirs.noneMatch(p->p.getFileName().toString().startsWith("Original-")))
+                        throw new AssertionError("Original export missing");
+                }
                 Platform.screen(mc).onClose();
                 if (mc.level != null || ReplaySession.active()) throw new AssertionError("Replay still active");
                 McCam.LOG.info("MC-CAM smoke passed");

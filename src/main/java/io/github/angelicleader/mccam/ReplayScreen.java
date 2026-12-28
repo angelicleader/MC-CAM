@@ -36,6 +36,7 @@ final class ReplayScreen extends Panel {
     private Anchor movingTime;
     private double flySpeed = 0.012;
     private long clock, saveAt, noticeUntil;
+    private double fraction;
     private String notice = "", search = "", pinName = "";
     private EditBox field;
 
@@ -141,6 +142,7 @@ final class ReplayScreen extends Panel {
         pathPlay=path;
         if (path) seekPath(session.output<p.in||session.output>=p.out?p.in:session.output);
         else if(session.ms>=scene.duration) seek(0);
+        fraction=0;
         playing=true;
         clock=System.nanoTime();
         resetAudio();
@@ -149,7 +151,7 @@ final class ReplayScreen extends Panel {
 
     private void switchMode() {
         p.original=false;
-        if (p.follow && !p.path) session.orbitSelected();
+        if (p.follow && !p.path) {session.orbitSelected();p.hud=false;}
         else { p.follow = true; p.path = false; p.hud=true; }
         session.applyAt(session.ms, true);
         markDirty();
@@ -682,7 +684,17 @@ final class ReplayScreen extends Panel {
     }
 
     private void recordedHud() {
-        if(!p.hud || p.original)return;
+        if(p.original)return;
+        if(!p.hud && p.names) for(Actor a:session.actors) {
+            var pt=session.project(a.x(),a.eyeY()+0.56,a.z(),width,height);
+            if(pt==null||pt[0]<0||pt[0]>=width||pt[1]<10||pt[1]>=height)continue;
+            Component name=session.visibleLabel(a);
+            if(name==null)continue;
+            int w=font.width(name),x=pt[0]-w/2,y=pt[1]-9;
+            fill(x-2,y-1,w+4,10,0x77000000);
+            styled(name,x,y);
+        }
+        if(!p.hud)return;
         var board=scene.sidebar.floorEntry(session.ms);
         if(board!=null && !board.getValue().isEmpty()) {
             var rows=board.getValue().stream().map(this::caption).toList();
@@ -711,7 +723,7 @@ final class ReplayScreen extends Panel {
 
     @Override void paint() {
         long now = System.nanoTime();
-        long delta = Math.max(0, Math.min(100, (now - clock) / 1_000_000L));
+        double delta = Math.clamp((now-clock)/1_000_000.0,0.0,150.0);
         clock = now;
 
         if (export != null && export.done) {
@@ -724,7 +736,9 @@ final class ReplayScreen extends Panel {
 
         boolean changed = false;
         if (playing) {
-            long step=Math.round(delta*p.speed);
+            fraction+=delta*p.speed;
+            long step=(long)fraction;
+            fraction-=step;
             if(pathPlay) {
                 session.output=Math.min(p.out,session.output+step);
                 session.ms=p.source(session.output,scene.duration);

@@ -19,4 +19,3 @@ abstract class ChatMixin {
         McCam.message(message);
     }
 }
-
