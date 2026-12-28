@@ -159,6 +159,13 @@ final class Recording {
         }
     }
 
+    void message(net.minecraft.network.chat.Component text) {
+        if(!running() || !mc.isSameThread() || HUD.value!=0 || Platform.hidden(mc)
+                || mc.options.chatVisibility().get()==net.minecraft.world.entity.player.ChatVisiblity.HIDDEN)return;
+        try {sampler.message(elapsed(),text);}
+        catch(IOException e){fail(e);}
+    }
+
     void sound(SoundInstance s) {
         if (!mc.isSameThread() || !running()) return;
         try {

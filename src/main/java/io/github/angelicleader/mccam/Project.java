@@ -21,7 +21,7 @@ final class Project {
     List<Edit> blocks = new ArrayList<>();
     Set<String> hidden = new HashSet<>(), silhouettes = new HashSet<>();
     boolean names = true, markers = true, fog = true, sound = true, follow = false, path = false, hud = false;
-    boolean entities = true;
+    boolean entities = true, original;
     int weather, time, fov = 72;
     float speed = 1.0f;
     String actor = "", brush = "Block{minecraft:stone}";
@@ -65,6 +65,7 @@ final class Project {
                 throw new IOException("Повреждён Project.json", e);
             }
         }
+        if(data.media==null)p.original=false;
         return p;
     }
 

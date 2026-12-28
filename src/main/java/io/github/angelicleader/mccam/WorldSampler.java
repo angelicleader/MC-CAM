@@ -257,6 +257,45 @@ final class WorldSampler {
     private final Map<String,String> encoded=new HashMap<>();
     private final Map<String,Component> labels=new HashMap<>();
     private Hud previousHud;
+    private List<Component> lastSidebar=List.of();
+
+    private String textJson(Component component) {
+        try {
+            var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+            String json=ComponentSerialization.CODEC.encodeStart(ops,component).getOrThrow().toString();
+            if(json.length()<21000)return json;
+        }catch(RuntimeException ignored){}
+        return new com.google.gson.JsonPrimitive(component.getString(2048)).toString();
+    }
+
+    void message(long ms,Component text) throws IOException {
+        String json=textJson(text);
+        sink.submit(w->w.message(ms,json));
+    }
+
+    private void scoreboard(long ms) throws IOException {
+        var sb=level.getScoreboard();
+        var objective=sb.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+        List<Component> lines=new ArrayList<>();
+        if(objective!=null) {
+            lines.add(objective.getDisplayName().copy());
+            var format=objective.numberFormatOrDefault(net.minecraft.network.chat.numbers.StyledFormat.SIDEBAR_DEFAULT);
+            sb.listPlayerScores(objective).stream().filter(e->!e.isHidden())
+                .sorted(Comparator.comparingInt(net.minecraft.world.scores.PlayerScoreEntry::value).reversed()
+                        .thenComparing(net.minecraft.world.scores.PlayerScoreEntry::owner,String.CASE_INSENSITIVE_ORDER))
+                .limit(15).forEach(entry->{
+                    var line=net.minecraft.world.scores.PlayerTeam.formatNameForTeam(sb.getPlayersTeam(entry.owner()),entry.ownerName());
+                    var score=entry.formatValue(format);
+                    if(!score.getString().isBlank())line.append("  ").append(score);
+                    lines.add(line);
+                });
+        }
+        if(!lastSidebar.equals(lines)) {
+            var encodedLines=lines.stream().map(this::textJson).toList();
+            sink.submit(w->w.sidebar(ms,encodedLines));
+            lastSidebar=lines;
+        }
+    }
 
     private String item(Seen[] slots,int index,ItemStack stack) throws IOException {
         if(stack.isEmpty()){slots[index]=null;return "";}
@@ -333,6 +372,7 @@ final class WorldSampler {
 
     void track(long ms, AbstractClientPlayer local) throws IOException {
         tickCounter++;
+        if(tickCounter%4==1 && Settings.Option.HUD.value==0)scoreboard(ms);
         // Record world time/weather dynamically.
         long dt = Assets.dayTime(level);
         float rain = level.getRainLevel(1f);

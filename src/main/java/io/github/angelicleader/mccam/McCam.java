@@ -53,6 +53,11 @@ public final class McCam implements ClientModInitializer {
         return 0f;
     }
 
+    public static void message(Component message) {
+        Recording r=recording;
+        if(r!=null)r.message(message);
+    }
+
     public static void sampleFov(float degrees) {
         Recording r=recording;
         if(r!=null && degrees>0 && degrees<180) r.fov=degrees;

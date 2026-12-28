@@ -14,6 +14,10 @@ public final class Scene {
     public record Lens(long ms, double x, double y, double z, float yaw, float pitch, float fov) {}
     record Hud(int selected, float health, int food, int xp, float progress, List<String> slots) {}
     record StackData(String base, String json) {}
+    final NavigableMap<Long,List<String>> sidebar=new TreeMap<>();
+    final NavigableMap<Long,List<String>> messages=new TreeMap<>();
+    SourceMedia media;
+    boolean oldMix;
     final Map<String,StackData> stacks = new HashMap<>();
     final Map<String,NavigableMap<Long,String>> labels = new HashMap<>();
     final NavigableMap<Long,Hud> hud = new TreeMap<>();
@@ -213,6 +217,13 @@ public final class Scene {
             out.writeInt(height);
         }
 
+        void sidebar(long ms,List<String> lines) throws IOException {
+            out.writeByte(17); out.writeLong(ms); out.writeByte(lines.size());
+            for(String line:lines)out.writeUTF(line);
+        }
+        void message(long ms,String json) throws IOException {
+            out.writeByte(18); out.writeLong(ms); out.writeUTF(json);
+        }
         void lens(Lens p) throws IOException {
             out.writeByte(13); out.writeLong(p.ms);
             out.writeDouble(p.x); out.writeDouble(p.y); out.writeDouble(p.z);
@@ -816,6 +827,21 @@ public final class Scene {
                     hud.put(ms,new Hud(slot,hp,food,xp,progress,slots));
                     budget-=640;
                 }
+                case 17 -> {
+                    long ms=in.readLong();
+                    int count=check(in.readUnsignedByte(),0,16);
+                    List<String> rows=new ArrayList<>(count);
+                    for(int i=0;i<count;i++) {
+                        String line=in.readUTF();rows.add(line);budget-=2L*line.length()+80;
+                    }
+                    sidebar.put(ms,rows);budget-=120;
+                }
+                case 18 -> {
+                    long ms=in.readLong();
+                    String json=in.readUTF();
+                    messages.computeIfAbsent(ms,k->new ArrayList<>()).add(json);
+                    budget-=240+2L*json.length();
+                }
                 default -> throw new IOException("Неизвестный тип записи");
             }
         }
@@ -830,6 +856,7 @@ public final class Scene {
             int version = in.readInt();
             if (version != MAGIC && version != MAGIC_V3 && version != MAGIC_V2 && version != MAGIC_V1)
                 throw new IOException("Неизвестный формат Game.mccam");
+            s.oldMix=version!=MAGIC;
             long end = switch (version) {
                 case MAGIC, MAGIC_V3 -> s.readStream(in, true);
                 case MAGIC_V2 -> s.readStream(in, false);

@@ -40,6 +40,40 @@ final class ReplayScreen extends Panel {
     private EditBox field;
 
     private PreviewAudio audio;
+    private volatile SourceMedia.Picture picture;
+    private volatile boolean decoding,decodeError;
+    private SourceMedia.Picture uploaded;
+
+    private void original(boolean enabled) {
+        if(enabled && scene.media==null) {note("В папке записи нет Video.mkv");return;}
+        stop();
+        p.original=enabled;
+        if(!enabled)session.applyAt(session.ms,true);
+        popup=-1;
+        held.clear();
+        markDirty();
+        rebuildWidgets();
+    }
+
+    private void drawOriginal() {
+        fill(0,0,width,height,0xff000000);
+        long t=session.ms;
+        var frame=picture;
+        if(!decoding && !decodeError && (frame==null || frame.ms()!=scene.media.frameTime(t))) {
+            decoding=true;
+            java.util.concurrent.CompletableFuture.runAsync(()->{
+                try {picture=scene.media.picture(t);}
+                catch(Exception e){decodeError=true;McCam.LOG.warn("Video frame unavailable",e);}
+                finally {decoding=false;}
+            });
+        }
+        if(decodeError){center("Ошибка Video.mkv · V для возврата в 3D",height/2,CORAL);return;}
+        if(frame==null){center("Загрузка видео…",height/2,PAPER);return;}
+        double scale=Math.min((double)width/frame.width(),(double)height/frame.height());
+        int w=(int)(scale*frame.width()),h=(int)(scale*frame.height());
+        image(frame.pixels(),frame.width(),frame.height(),(width-w)/2,(height-h)/2,w,h,uploaded!=frame);
+        uploaded=frame;
+    }
     private ReplayExporter export;
     private List<ReplaySession.BlockChoice> filtered = List.of();
 
@@ -92,7 +126,7 @@ final class ReplayScreen extends Panel {
     }
     private void resetAudio() {
         if (audio != null) { audio.close(); audio = null; }
-        if (playing && p.sound && !scene.sounds.isEmpty() && !exporting()) {
+        if (playing && p.sound && (!scene.sounds.isEmpty() || scene.media!=null && scene.media.hasAudio()) && !exporting()) {
             audio = new PreviewAudio(scene,pathPlay?p.timedAudio(scene):scene.sounds,pathPlay?session.output:session.ms);
         }
     }
@@ -114,6 +148,7 @@ final class ReplayScreen extends Panel {
     private void stop() { if (playing) play(pathPlay); }
 
     private void switchMode() {
+        p.original=false;
         if (p.follow && !p.path) session.orbitSelected();
         else { p.follow = true; p.path = false; p.hud=true; }
         session.applyAt(session.ms, true);
@@ -261,11 +296,13 @@ final class ReplayScreen extends Panel {
                 rebuildWidgets();
             });
             button(x,y+48,108,p.sound?"Звук включён":"Без звука",()->{p.sound=!p.sound;markDirty();rebuildWidgets();});
-            button(x+112,y+48,108,p.hud?"С HUD":"Без HUD",()->{toggleHud();rebuildWidgets();});
+            if(p.original)button(x+112,y+48,108,"Исходный HUD",()->{}).active=false;
+            else button(x+112,y+48,108,p.hud?"С HUD":"Без HUD",()->{toggleHud();rebuildWidgets();});
             button(x,y+72,108,"От "+stamp(p.in),()->{p.in=Math.min(session.output,Math.max(0,p.out-1));markDirty();rebuildWidgets();});
             button(x+112,y+72,108,"До "+stamp(p.out),()->{if(session.output>p.in)p.out=session.output;markDirty();rebuildWidgets();});
             button(x,y+96,108,"Вся запись",()->{p.in=0;p.out=scene.duration;markDirty();rebuildWidgets();});
-            button(x+112,y+96,108,p.path?"Путь камеры":"Текущий вид",()->{
+            if(p.original)button(x+112,y+96,108,"Видео · V",()->original(false));
+            else button(x+112,y+96,108,p.path?"Путь камеры":"Текущий вид",()->{
                 if(p.keys.isEmpty()){note("Добавьте ключ камеры");return;}
                 p.path=!p.path;session.applyAt(session.ms,true);markDirty();rebuildWidgets();
             });
@@ -281,12 +318,15 @@ final class ReplayScreen extends Panel {
         button(width-17,38,10,9,"+",()->zoom(true,session.output));
         button(width-17,48,10,9,"-",()->zoom(false,session.output));
         icon(4,height-22,"Инструменты","menu","Инструменты и выход",()->{menu=!menu;popup=-1;rebuildWidgets();});
+        if(scene.media!=null)
+            hint(tab(button(width-59,height-22,55,18,p.original?"3D · V":"Видео · V",()->original(!p.original)),p.original),
+                p.original?"Вернуться к монтажу":"Оригинал с интерфейсом и текстурами");
         if(!menu) return;
         icon(25,height-22,"Камера","camera","Свободная камера / игрок (F)",this::switchMode);
-        int size=Math.min(62,(width-48)/5);
+        int size=Math.min(62,(width-109)/5);
         for(int i=0;i<4;i++) {
             int n=i;
-            tab(button(46+i*size,height-22,size-2,18,POPUPS[i],()->{popup=popup==n?-1:n;rebuildWidgets();}),popup==i);
+            tab(button(46+i*size,height-22,size-2,18,POPUPS[i],()->{p.original=false;popup=popup==n?-1:n;rebuildWidgets();}),popup==i);
         }
         button(46+4*size,height-22,size-2,18,"Выход",this::exit);
         if (popup < 0) return;
@@ -471,6 +511,7 @@ final class ReplayScreen extends Panel {
         }
         if (press) {
             switch (code) {
+                case KEY_V -> {original(!p.original);return true;}
                 case KEY_H -> { hideUi = !hideUi; rebuildWidgets(); return true; }
                 case KEY_F1 -> { toggleHud(); return true; }
                 case KEY_F -> { switchMode(); return true; }
@@ -531,7 +572,7 @@ final class ReplayScreen extends Panel {
             }
             scrubTo(x);return true;
         }
-        if (insideDock(x, y) || insidePopup(x, y) || insideToolbar(x, y)) return false;
+        if (p.original || (!hideUi && y>=height-24 && x>=width-60) || insideDock(x,y) || insidePopup(x,y) || insideToolbar(x,y)) return false;
         pressed = true;
         dragged = false;
         return true;
@@ -627,6 +668,47 @@ final class ReplayScreen extends Panel {
         super.controls();
     }
 
+    private final Map<String,Component> captions=new LinkedHashMap<>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Component> e){return size()>256;}
+    };
+    private Component caption(String json) {
+        return captions.computeIfAbsent(json,s->{
+            try {
+                var ops=session.level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+                return net.minecraft.network.chat.ComponentSerialization.CODEC
+                        .parse(ops,com.google.gson.JsonParser.parseString(s)).getOrThrow();
+            } catch(RuntimeException e){return Component.empty();}
+        });
+    }
+
+    private void recordedHud() {
+        if(!p.hud || p.original)return;
+        var board=scene.sidebar.floorEntry(session.ms);
+        if(board!=null && !board.getValue().isEmpty()) {
+            var rows=board.getValue().stream().map(this::caption).toList();
+            int w=rows.stream().mapToInt(row->font.width(row)).max().orElse(0)+6;
+            int x=width-w-2,y=Math.max(2,height/2-rows.size()*5);
+            for(int i=0;i<rows.size();i++) {
+                Component row=rows.get(i);
+                fill(x,y,w,10,i==0?0xa0000000:0x66000000);
+                styled(row,i==0?x+(w-font.width(row))/2:x+3,y+1);
+                y+=10;
+            }
+        }
+        int y=height-56;
+        for(var group:scene.messages.subMap(Math.max(0,session.ms-10000),true,session.ms,true).descendingMap().values()) {
+            for(int i=group.size()-1;i>=0;i--) {
+                Component text=caption(group.get(i));
+                var wrapped=font.split(text,Math.min(310,width-10));
+                for(int l=wrapped.size()-1;l>=0;l--) {
+                    fill(2,y-1,Math.min(314,width-6),10,0x77000000);
+                    styled(wrapped.get(l),4,y);
+                    if((y-=10)<Math.max(4,height-145))return;
+                }
+            }
+        }
+    }
+
     @Override void paint() {
         long now = System.nanoTime();
         long delta = Math.max(0, Math.min(100, (now - clock) / 1_000_000L));
@@ -638,7 +720,7 @@ final class ReplayScreen extends Panel {
             McCam.setExporter(null);
             rebuildWidgets();
         }
-        if (exporting()) return;
+        if (exporting()) {recordedHud();return;}
 
         boolean changed = false;
         if (playing) {
@@ -652,7 +734,7 @@ final class ReplayScreen extends Panel {
             if(audio!=null) audio.sync(pathPlay?session.output:session.ms);
             if(pathPlay?session.output>=p.out:session.ms>=scene.duration) stop();
         }
-        if (!held.isEmpty() && (field == null || !field.isFocused())) {
+        if (!p.original && !held.isEmpty() && (field == null || !field.isFocused())) {
             double d = delta * flySpeed;
             session.moveFreecam(
                     (down(KEY_W) - down(KEY_S)) * d,
@@ -663,11 +745,12 @@ final class ReplayScreen extends Panel {
             changed = true;
             markDirty();
         }
-        if (changed) session.applyAt(session.ms, false);
+        if (changed && !p.original) session.applyAt(session.ms, false);
         if (saveAt > 0 && now > saveAt) save();
 
         // Projected 3D marker labels over the live world.
-        if (p.markers && !hideUi) {
+        if(p.original)drawOriginal();else recordedHud();
+        if (!p.original && p.markers && !hideUi) {
             for (Pin pin : p.pins) {
                 if (pin.pos() == null) continue;
                 Cell c = pin.pos();

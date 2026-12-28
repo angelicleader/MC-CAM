@@ -21,6 +21,14 @@ class MovieTest {
             movie.finish(1000);
         }
         assertTrue(Files.size(path)>192000);
+        SourceMedia original=new SourceMedia(path);
+        assertTrue(original.hasAudio());
+        assertEquals(400,original.frameTime(499));
+        assertEquals(160,original.picture(500).width());
+        assertEquals(90,original.picture(20).height());
+        assertTrue((original.picture(20).pixels()[0]>>16&255)>200);
+        assertEquals(24000,java.nio.ByteBuffer.wrap(original.pcm(500,1)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getShort());
+        assertEquals(0,original.pcm(700,20)[0]);
     }
     @Test void noThirtyMinuteCutoff() throws Exception {
         try(Movie movie=new Movie(Path.of("build/long.mkv"),30,90,.9f,null)) {

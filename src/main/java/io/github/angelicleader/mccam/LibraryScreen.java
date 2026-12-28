@@ -143,7 +143,15 @@ final class LibraryScreen extends Panel {
         if (McCam.active() || loading) return;
         loading=true;status="Загрузка сцены…";rebuildWidgets();
         CompletableFuture.supplyAsync(()->{
-            try {return Scene.read(path);}
+            try {
+                Scene data=Scene.read(path);
+                Path video=path.resolveSibling("Video.mkv");
+                if(Files.isRegularFile(video)) {
+                    try {data.media=new SourceMedia(video);}
+                    catch(IOException e) {McCam.LOG.warn("Original footage unavailable",e);}
+                }
+                return data;
+            }
             catch(IOException e) {throw new CompletionException(e);}
         }).whenComplete((scene,error)->minecraft.execute(()->{
             loading=false;

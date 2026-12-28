@@ -15,7 +15,8 @@ final class Effects {
         SoundSource src=sound.getSource();
         if (src==SoundSource.MUSIC || src==SoundSource.RECORDS || src==SoundSource.VOICE) return null;
         float gain=Math.clamp(sound.getVolume()*mc.options.getSoundSourceVolume(src),0f,1f);
-        if(src!=SoundSource.MASTER) gain*=mc.options.getSoundSourceVolume(SoundSource.MASTER);
+        // Device volume controls monitoring. Keep category levels and respect explicit mute.
+        if(mc.options.getSoundSourceVolume(SoundSource.MASTER)<=0)return null;
         double pan=0;
         if(!sound.isRelative() && sound.getAttenuation()!=SoundInstance.Attenuation.NONE) {
             double x=sound.getX()-mc.player.getX(), y=sound.getY()-mc.player.getEyeY(), z=sound.getZ()-mc.player.getZ();

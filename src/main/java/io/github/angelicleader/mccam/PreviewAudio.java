@@ -14,13 +14,14 @@ final class PreviewAudio implements AutoCloseable {
                 line.open(new AudioFormat(Mixer.RATE,16,2,true,false),19200);
                 line.start();
                 Mixer mixer=new Mixer(Effects::decode);
-                mixer.range(sounds,start,scene.duration);
+                mixer.playback(scene,sounds,start,scene.duration);
                 long pos=0;
                 while(!closed && pos+start<scene.duration) {
                     if(pos+start>playhead+70) { Thread.sleep(6);continue; }
                     if(pos+start<playhead-150) pos=playhead-start;
                     byte[] pcm=mixer.mix(pos,20);line.write(pcm,0,pcm.length);pos+=20;
                 }
+                if(!closed)line.drain();
                 line.flush();
             } catch(InterruptedException ignored) {
                 Thread.currentThread().interrupt();

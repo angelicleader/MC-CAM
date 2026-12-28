@@ -44,6 +44,9 @@ abstract class CanvasScreen extends Screen {
     void fill(int x, int y, int w, int h, int color) { graphics.fill(x, y, x + w, y + h, color); }
     void text(String s, int x, int y, int color) { graphics.text(font, s, x, y, color, false); }
 
+    void styled(net.minecraft.network.chat.Component text,int x,int y) { graphics.text(font,text,x,y,0xffffffff,true); }
+    void styled(net.minecraft.util.FormattedCharSequence text,int x,int y) { graphics.text(font,text,x,y,0xffffffff,true); }
+
     void image(int[] pixels, int w, int h, int x, int y, int width, int height, boolean changed) {
         if (texture != null && (texture.getPixels().getWidth()!=w || texture.getPixels().getHeight()!=h)) {
             minecraft.getTextureManager().release(VIEW); texture=null;

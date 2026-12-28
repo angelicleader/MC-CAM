@@ -12,6 +12,7 @@
     "PlayerInfoAccess",
     "FovMixin",
     "CameraMixin",
+    "ChatMixin",
     "FrameMixin"
   ],
   "injectors": { "defaultRequire": 1 }

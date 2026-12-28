@@ -17,12 +17,35 @@ final class Mixer {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Clip> entry) { return size() > 40; }
     };
     Mixer(Function<String, Clip> decode) { this.decode = decode; }
+    private SourceMedia original;
+    private long from;
+    private double gain=1;
+    void playback(Scene scene,List<Sound> events,long start,long end) {
+        if(scene.media!=null && scene.media.hasAudio() && events==scene.sounds) {
+            original=scene.media;
+            from=start;
+        } else range(events,start,end);
+        if(scene.oldMix)gain=3;
+    }
     void add(Sound s) { pending.add(s); }
     void range(List<Sound> sounds, long start, long end) {
         for (Sound s : sounds) if (s.ms >= start - 30000 && s.ms < end)
             add(new Sound(s.ms - start,s.path,s.pitch,s.left,s.right));
     }
     byte[] mix(long ms, int length) {
+        byte[] pcm;
+        if(original!=null) {
+            try {pcm=original.pcm(ms+from,length);}
+            catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
+        } else pcm=effects(ms,length);
+        if(gain!=1) for(int i=0;i<pcm.length;i+=2) {
+            short sample=(short)((pcm[i]&255)|(pcm[i+1]<<8));
+            int value=Math.clamp((int)(sample*gain),-32768,32767);
+            pcm[i]=(byte)value;pcm[i+1]=(byte)(value>>>8);
+        }
+        return pcm;
+    }
+    private byte[] effects(long ms, int length) {
         while (!pending.isEmpty() && pending.peek().ms < ms + length) {
             Sound s = pending.remove();
             Clip clip = cache.computeIfAbsent(s.path, decode);

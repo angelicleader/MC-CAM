@@ -15,7 +15,7 @@ import java.util.Arrays;
 
 /** Included only in the separate -Psmoke launch, after building the release jar. */
 public final class ClientSmoke implements ClientModInitializer {
-    private int phase, ticks;
+    private int phase, ticks, editorTicks;
 
     @Override public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -66,6 +66,7 @@ public final class ClientSmoke implements ClientModInitializer {
                 if (ticks < 8) return;
                 if (!(Platform.screen(mc) instanceof OptionsScreen)) throw new IllegalStateException("P did not open settings");
                 snapshot(mc, "options");
+                mc.options.fov().set(94);
                 Settings.Option.QUALITY.value = 1; // 480p/24 Video.mkv for CI check
                 Settings.Option.EXPORT.value = 0;  // 480p/24 fast export
                 Settings.Option.FOG.value = 1;
@@ -77,6 +78,17 @@ public final class ClientSmoke implements ClientModInitializer {
             }
             case 3 -> press(mc, "Начать запись");
             case 4 -> {
+                if(ticks==10) {
+                    var item=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TOTEM_OF_UNDYING);
+                    item.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Test totem"));
+                    mc.player.getInventory().setItem(Platform.selected(mc.player),item);
+                    var board=mc.level.getScoreboard();
+                    var objective=board.addObjective("test",net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY,
+                            net.minecraft.network.chat.Component.literal("MC-CAM Test"),
+                            net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER,false,null);
+                    board.setDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR,objective);
+                    McCam.message(net.minecraft.network.chat.Component.literal("MC-CAM chat test"));
+                }
                 if (ticks == 18 || ticks == 40) mc.getSoundManager().play(
                         net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
                                 net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1f));
@@ -106,10 +118,32 @@ public final class ClientSmoke implements ClientModInitializer {
             case 9 -> {
                 if(ticks>400 && !(Platform.screen(mc) instanceof ReplayScreen))
                     throw new IllegalStateException("Could not open replay: "+Platform.screen(mc));
-                if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 65) return;
-                snapshot(mc, "replay");
-                var replay = (ReplayScreen) Platform.screen(mc);
-                var rs = replay.session();
+                if (!(Platform.screen(mc) instanceof ReplayScreen replay))return;
+                var rs=replay.session();
+                editorTicks++;
+                if(editorTicks==40) {
+                    var data=rs.scene;
+                    if(data.media==null || !data.media.hasAudio() || data.hud.isEmpty() || data.lens.isEmpty()
+                            || data.sidebar.isEmpty() || data.messages.isEmpty() || data.labels.isEmpty()
+                            || data.stacks.values().stream().noneMatch(i->i.json().contains("Test totem")))
+                        throw new AssertionError("Missing video, audio, HUD, label, camera, scoreboard, chat or item");
+                    snapshot(mc,"replay");
+                    rs.applyAt(1700,true);
+                    replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_F,true);
+                }
+                if(editorTicks==58) {
+                    if(rs.fov<90 || rs.fov>100)throw new AssertionError("FOV "+rs.fov);
+                    if(!mc.player.getMainHandItem().getHoverName().getString().contains("Test totem"))
+                        throw new AssertionError("Hand missing");
+                    snapshot(mc,"first-person");
+                    replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_V,true);
+                }
+                if(editorTicks<83)return;
+                snapshot(mc,"original");
+                replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_V,true);
+                replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_F,true);
+                rs.project.hud=false;
+                rs.applyAt(0,true);
                 if (rs.players.isEmpty()) throw new AssertionError("Expected recorded player");
                 for (boolean visible : new boolean[]{true, false, false, true, true}) {
                     rs.project.names = visible;

@@ -20,6 +20,7 @@ final class ReplayExporter {
     private final int fps;
     private final long startMs, duration;
     private final long savedMs, savedOutput;
+    private final boolean original;
     private final boolean savedHideGui, savedVsync;
     private final int savedFpsLimit;
     private final String savedTitle;
@@ -52,8 +53,9 @@ final class ReplayExporter {
         this.savedFpsLimit = mc.options.framerateLimit().get();
         this.savedTitle = "Minecraft";
 
-        Mixer mix = p.sound && !session.scene.sounds.isEmpty() ? new Mixer(Effects::decode) : null;
-        if (mix != null) mix.range(p.timedAudio(session.scene), p.in, p.out);
+        original=p.original && session.scene.media!=null;
+        Mixer mix = p.sound && (!session.scene.sounds.isEmpty() || (session.scene.media!=null && session.scene.media.hasAudio())) ? new Mixer(Effects::decode) : null;
+        if (mix != null) mix.playback(session.scene,p.timedAudio(session.scene), p.in, p.out);
         this.tempFile = Files.createTempFile(sceneFile.getParent(), ".export-", ".tmp");
         try {
             this.movie = new Movie(tempFile, fps, height, .93f, mix);
@@ -81,7 +83,25 @@ final class ReplayExporter {
         }
         long t = frameIndex * 1000L / fps;
         session.output = Math.min(startMs + t, session.scene.duration);
-        session.applyAt(session.project.source(session.output, session.scene.duration), frameIndex == 0);
+        long source=session.project.source(session.output,session.scene.duration);
+        if(original) {
+            inFlight=true;
+            encoder.execute(()->{
+                try {
+                    var pic=session.scene.media.picture(source);
+                    movie.frame(t,pic.width(),pic.height(),pic.pixels());
+                    frameIndex++;
+                    progress=Math.min(1f,(float)t/duration);
+                    int percent=(int)(progress*100);
+                    mc.execute(()->{
+                        Platform.setTitle(mc,"MC-CAM · Видео "+percent+"%");
+                        inFlight=false;
+                    });
+                } catch(Exception e) {mc.execute(()->fail(e));}
+            });
+            return;
+        }
+        session.applyAt(source, frameIndex == 0);
         frameReady = true;
     }
 
