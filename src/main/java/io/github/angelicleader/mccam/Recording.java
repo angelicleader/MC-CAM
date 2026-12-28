@@ -31,7 +31,7 @@ final class Recording {
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "MC-CAM encoder"));
     private final Movie movie;
     private final Mixer mixer;
-    private final Scene.Writer stream;
+    private final Scene.AsyncWriter stream;
     private final WorldSampler sampler;
     private final AtomicBoolean busy = new AtomicBoolean();
     private volatile String error;
@@ -55,14 +55,15 @@ final class Recording {
         fps = recordVideo ? new int[]{0, 24, 30, 30, 60, 30}[q] : 0;
         mixer = SOUND.value == 0 ? new Mixer(Effects::decode) : null;
         String dim = Assets.dimensionId(world);
-        stream = new Scene.Writer(temp.resolve("Game.mccam"), TIME.value, WEATHER.value,
+        var rawStream = new Scene.Writer(temp.resolve("Game.mccam"), TIME.value, WEATHER.value,
                 FOG.value == 0 && fog, dim, world.getMinY(), world.getHeight());
+        stream = new Scene.AsyncWriter(rawStream);
         try {
             movie = recordVideo
                     ? new Movie(temp.resolve("Video.mkv"), fps, new int[]{0, 480, 720, 1080, 1080, 1440}[q], q < 3 ? .83f : .91f, mixer)
                     : null;
         } catch (Exception e) {
-            stream.close();
+            stream.abort();
             throw e;
         }
         int radius = new int[]{2, 4, 8, 0}[RADIUS.value]; // 0 = all loaded chunks
@@ -160,7 +161,7 @@ final class Recording {
             Mixer.Sound sound = Effects.event(mc, s, elapsed());
             if (sound != null) {
                 if (mixer != null) mixer.add(sound);
-                if (SOUND.value == 0) stream.sound(sound);
+                if (SOUND.value == 0) stream.submit(w -> w.sound(sound));
             }
         } catch (IOException e) {
             fail(e);
@@ -248,7 +249,7 @@ final class Recording {
                 catch (Exception e) { fail(e); }
             }
             try {
-                try (stream) { stream.finish(end); }
+                stream.finishAndClose(end);
                 if (lastTrack < 0) {
                     Files.deleteIfExists(temp.resolve("Video.mkv"));
                     Files.deleteIfExists(temp.resolve("Game.mccam"));

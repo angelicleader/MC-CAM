@@ -122,6 +122,52 @@ final class Scene {
         hasChunkBounds = true;
     }
 
+    /** Dispatches Scene.Writer calls onto a background thread in strict FIFO order so recording never stalls the render thread. */
+    static final class AsyncWriter {
+        private final Writer writer;
+        private final java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "MC-CAM writer");
+                    t.setDaemon(true);
+                    return t;
+                });
+        private volatile IOException error;
+
+        AsyncWriter(Writer writer) { this.writer = writer; }
+
+        void submit(WriterTask task) throws IOException {
+            IOException e = error;
+            if (e != null) throw e;
+            executor.execute(() -> {
+                try { task.run(writer); }
+                catch (IOException ex) { error = ex; }
+            });
+        }
+
+        void finishAndClose(long ms) throws IOException {
+            executor.execute(() -> {
+                try { writer.finish(ms); }
+                catch (IOException ex) { error = ex; }
+                finally {
+                    try { writer.close(); }
+                    catch (IOException ex) { if (error == null) error = ex; }
+                }
+            });
+            executor.shutdown();
+            try { executor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+            if (error != null) throw error;
+        }
+
+        void abort() {
+            executor.shutdownNow();
+            try { writer.close(); } catch (IOException ignored) {}
+        }
+
+        @FunctionalInterface
+        interface WriterTask { void run(Writer w) throws IOException; }
+    }
+
     static final class Writer implements Closeable {
         private final DataOutputStream out;
         private boolean closed;

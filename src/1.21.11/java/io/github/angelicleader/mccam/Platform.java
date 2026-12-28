@@ -97,15 +97,19 @@ final class Platform {
         }
     }
 
+    private static RegistryAccess.Frozen cachedRegistries;
+
     static RegistryAccess.Frozen createReplayRegistries(Minecraft mc) {
+        if (cachedRegistries != null) return cachedRegistries;
         var layers = ClientRegistryLayer.createRegistryAccess();
         var staticAccess = layers.getAccessForLoading(ClientRegistryLayer.REMOTE);
         var vanilla = ServerPacksSource.createVanillaPackSource();
         try (var rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(vanilla))) {
-            List<net.minecraft.core.HolderLookup.RegistryLookup<?>> lookups = new ArrayList<>();
-            staticAccess.registries().forEach(e -> lookups.add(e.value()));
+            var tags = net.minecraft.tags.TagLoader.loadTagsForExistingRegistries(rm, staticAccess);
+            var lookups = net.minecraft.tags.TagLoader.buildUpdatedLookups(staticAccess, tags);
             var loaded = RegistryDataLoader.load(rm, lookups, RegistryDataLoader.WORLDGEN_REGISTRIES);
-            return layers.replaceFrom(ClientRegistryLayer.REMOTE, loaded).compositeAccess();
+            cachedRegistries = layers.replaceFrom(ClientRegistryLayer.REMOTE, loaded).compositeAccess();
+            return cachedRegistries;
         }
     }
 
@@ -142,6 +146,8 @@ final class Platform {
         int dist = Math.clamp(viewDistance, 8, 32);
         ClientLevel level = new ClientLevel(listener, levelData, dimKey, dimType, dist, dist,
                 mc.levelRenderer, false, 0L, 0);
+        ((PacketListenerAccess) listener).mccamSetLevel(level);
+        ((PacketListenerAccess) listener).mccamSetLevelData(levelData);
         mc.setLevel(level);
         LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(), Input.EMPTY, false);
         viewer.setId(-1000);
@@ -189,7 +195,14 @@ final class Platform {
         return out;
     }
 
-    static boolean installChunk(Minecraft mc, ClientLevel level, int cx, int cz,
+    private static final byte[] FULL_SKY_LIGHT = createFullLight();
+    private static byte[] createFullLight() {
+        byte[] a = new byte[2048];
+        Arrays.fill(a, (byte) 0xFF);
+        return a;
+    }
+
+    static boolean installChunk(Minecraft mc, ClientLevel level, ClientPacketListener listener, int cx, int cz,
                                 Scene scene, List<BlockState> blockPalette, List<Holder<Biome>> biomePalette,
                                 Map<Scene.Cell, BlockState> modMap) {
         var cache = level.getChunkSource();
@@ -201,6 +214,7 @@ final class Platform {
         LevelChunkSection[] sections = new LevelChunkSection[sectionCount];
         Holder<Biome> defaultBiome = biomePalette.getFirst();
         boolean anyBlocks = false;
+        int highestSolidSy = Integer.MIN_VALUE;
 
         for (int s = 0; s < sectionCount; s++) {
             int sy = level.getSectionYFromSectionIndex(s);
@@ -240,6 +254,7 @@ final class Platform {
             }
             LevelChunkSection sec = new LevelChunkSection(stateContainer, biomeContainer);
             sec.recalcBlockCounts();
+            if (!sec.hasOnlyAir()) highestSolidSy = sy;
             sections[s] = sec;
         }
 
@@ -252,26 +267,37 @@ final class Platform {
                 if (si >= 0 && si < sectionCount) {
                     BlockState st = e.getValue() == null ? Blocks.AIR.defaultBlockState() : e.getValue();
                     sections[si].setBlockState(c.x() & 15, c.y() & 15, c.z() & 15, st, false);
-                    if (!st.isAir()) anyBlocks = true;
+                    if (!st.isAir()) {
+                        anyBlocks = true;
+                        int sy = level.getSectionYFromSectionIndex(si);
+                        if (sy > highestSolidSy) highestSolidSy = sy;
+                    }
                 }
             }
         }
 
         if (!anyBlocks && !scene.hasChunkBounds) return false;
 
-        ChunkPos cp = new ChunkPos(cx, cz);
-        LevelChunk chunk = new LevelChunk(level, cp, UpgradeData.EMPTY,
-                new LevelChunkTicks<>(), new LevelChunkTicks<>(), 0L, sections, null, null);
-        chunk.initializeLightSources();
-
-        int idx = storage.getIndex(cx, cz);
-        storage.replace(idx, chunk);
-        storage.refreshEmptySections(chunk);
+        // Route through vanilla replaceWithPacketData so Sodium/Iris ChunkTracker receives HAS_CHUNK_DATA (bit 1).
+        var chunkBuf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        LevelChunk chunk;
+        try {
+            for (LevelChunkSection sec : sections) {
+                sec.recalcBlockCounts();
+                sec.write(chunkBuf);
+            }
+            chunk = cache.replaceWithPacketData(cx, cz, chunkBuf, Map.of(), out -> {});
+        } finally {
+            chunkBuf.release();
+        }
+        if (chunk == null) return false;
         chunk.setLoaded(true);
 
-        // Apply recorded light (or full skylight fallback for legacy v1/v2 scenes).
+        // Route lighting through enableChunkLight + applyLightData so Sodium/Iris receives HAS_LIGHT_DATA (bit 2).
+        var pAccess = (PacketListenerAccess) listener;
+        pAccess.mccamEnableChunkLight(chunk, cx, cz);
+
         var lightEngine = cache.getLightEngine();
-        lightEngine.setLightEnabled(cp, true);
         boolean hasAnyRecordedLight = false;
         for (int s = 0; s < sectionCount; s++) {
             int sy = level.getSectionYFromSectionIndex(s);
@@ -281,24 +307,47 @@ final class Platform {
                 break;
             }
         }
-        for (int s = 0; s < sectionCount; s++) {
-            int sy = level.getSectionYFromSectionIndex(s);
-            SectionPos sp = SectionPos.of(cx, sy, cz);
+        int lightCount = lightEngine.getLightSectionCount();
+        int minLightY = lightEngine.getMinLightSection();
+        BitSet skyMask = new BitSet(lightCount), emptySkyMask = new BitSet(lightCount);
+        BitSet blockMask = new BitSet(lightCount), emptyBlockMask = new BitSet(lightCount);
+        List<byte[]> skyUpdates = new ArrayList<>();
+        List<byte[]> blockUpdates = new ArrayList<>();
+        for (int i = 0; i < lightCount; i++) {
+            int sy = minLightY + i;
             Scene.Cell secKey = new Scene.Cell(cx, sy, cz);
-            lightEngine.updateSectionStatus(sp, sections[s].hasOnlyAir());
             byte[] sky = scene.skyLight.get(secKey);
-            byte[] blk = scene.blockLight.get(secKey);
             if (sky != null) {
-                lightEngine.queueSectionData(LightLayer.SKY, sp, new DataLayer(sky.clone()));
-            } else if (!hasAnyRecordedLight) {
-                lightEngine.queueSectionData(LightLayer.SKY, sp, new DataLayer(15));
+                skyMask.set(i);
+                skyUpdates.add(sky);
+            } else if (!hasAnyRecordedLight || sy > highestSolidSy) {
+                skyMask.set(i);
+                skyUpdates.add(FULL_SKY_LIGHT);
+            } else {
+                emptySkyMask.set(i);
             }
+            byte[] blk = scene.blockLight.get(secKey);
             if (blk != null) {
-                lightEngine.queueSectionData(LightLayer.BLOCK, sp, new DataLayer(blk.clone()));
+                blockMask.set(i);
+                blockUpdates.add(blk);
+            } else {
+                emptyBlockMask.set(i);
             }
         }
+        var lightBuf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            lightBuf.writeBitSet(skyMask);
+            lightBuf.writeBitSet(blockMask);
+            lightBuf.writeBitSet(emptySkyMask);
+            lightBuf.writeBitSet(emptyBlockMask);
+            lightBuf.writeCollection(skyUpdates, (b, arr) -> b.writeByteArray(arr));
+            lightBuf.writeCollection(blockUpdates, (b, arr) -> b.writeByteArray(arr));
+            var lightData = new net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData(lightBuf, cx, cz);
+            pAccess.mccamApplyLightData(cx, cz, lightData, false);
+        } finally {
+            lightBuf.release();
+        }
         chunk.setLightCorrect(true);
-        level.onChunkLoaded(cp);
 
         // Install recorded block entities in this chunk.
         for (var e : scene.blockEntities.entrySet()) {
@@ -308,8 +357,12 @@ final class Platform {
             installBlockEntity(level, bp, chunk.getBlockState(bp), e.getValue());
         }
 
+        ChunkPos cp = new ChunkPos(cx, cz);
+        mc.levelRenderer.onChunkReadyToRender(cp);
         for (int s = 0; s < sectionCount; s++) {
-            mc.levelRenderer.setSectionDirtyWithNeighbors(cx, level.getSectionYFromSectionIndex(s), cz);
+            if (!sections[s].hasOnlyAir()) {
+                mc.levelRenderer.setSectionDirty(cx, level.getSectionYFromSectionIndex(s), cz);
+            }
         }
         return true;
     }
@@ -343,7 +396,12 @@ final class Platform {
     }
 
     static void markAllDirty(Minecraft mc) {
+        mc.levelRenderer.needsUpdate();
         mc.levelRenderer.allChanged();
+    }
+
+    static void invalidateOcclusion(Minecraft mc) {
+        mc.levelRenderer.needsUpdate();
     }
 
     static void clearLevel(Minecraft mc) {

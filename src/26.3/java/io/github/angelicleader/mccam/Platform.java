@@ -101,15 +101,19 @@ final class Platform {
         }
     }
 
+    private static RegistryAccess.Frozen cachedRegistries;
+
     static RegistryAccess.Frozen createReplayRegistries(Minecraft mc) {
+        if (cachedRegistries != null) return cachedRegistries;
         var layers = ClientRegistryLayer.createRegistryAccess();
         var staticAccess = layers.getAccessForLoading(ClientRegistryLayer.REMOTE);
         var vanilla = ServerPacksSource.createVanillaPackSource().fullResources();
         try (var rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(vanilla))) {
-            List<HolderLookup.RegistryLookup<?>> lookups = new ArrayList<>();
-            staticAccess.registries().forEach(e -> lookups.add(e.value()));
+            var tags = net.minecraft.tags.TagLoader.loadTagsForExistingRegistries(rm, staticAccess);
+            var lookups = net.minecraft.tags.TagLoader.buildUpdatedLookups(staticAccess, tags);
             var loaded = RegistryDataLoader.load(rm, lookups, RegistryDataLoader.WORLD_REGISTRIES, Runnable::run).join();
-            return layers.replaceFrom(ClientRegistryLayer.REMOTE, loaded).compositeAccess();
+            cachedRegistries = layers.replaceFrom(ClientRegistryLayer.REMOTE, loaded).compositeAccess();
+            return cachedRegistries;
         }
     }
 
@@ -146,6 +150,8 @@ final class Platform {
         int dist = Math.clamp(viewDistance, 8, 32);
         ClientLevel level = new ClientLevel(listener, levelData, dimKey, dimType, dist, dist,
                 mc.levelExtractor, false, 0L, 0);
+        ((PacketListenerAccess) listener).mccamSetLevel(level);
+        ((PacketListenerAccess) listener).mccamSetLevelData(levelData);
         mc.setLevel(level);
         LocalPlayer viewer = new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(),
                 Input.EMPTY, false, ChatAbilities.NO_RESTRICTIONS, new ItemActivation());
@@ -194,7 +200,7 @@ final class Platform {
         return out;
     }
 
-    static boolean installChunk(Minecraft mc, ClientLevel level, int cx, int cz,
+    static boolean installChunk(Minecraft mc, ClientLevel level, ClientPacketListener listener, int cx, int cz,
                                 Scene scene, List<BlockState> blockPalette, List<Holder<Biome>> biomePalette,
                                 Map<Scene.Cell, BlockState> modMap) {
         var cache = level.getChunkSource();
@@ -310,7 +316,9 @@ final class Platform {
         }
 
         for (int s = 0; s < sectionCount; s++) {
-            mc.levelExtractor.setSectionDirtyWithNeighbors(cx, level.getSectionYFromSectionIndex(s), cz);
+            if (!sections[s].hasOnlyAir()) {
+                mc.levelExtractor.setSectionDirty(cx, level.getSectionYFromSectionIndex(s), cz);
+            }
         }
         return true;
     }
@@ -344,6 +352,10 @@ final class Platform {
     }
 
     static void markAllDirty(Minecraft mc) {
+        mc.levelExtractor.allChanged();
+    }
+
+    static void invalidateOcclusion(Minecraft mc) {
         mc.levelExtractor.allChanged();
     }
 

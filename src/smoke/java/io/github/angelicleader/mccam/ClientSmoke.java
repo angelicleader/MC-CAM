@@ -121,26 +121,26 @@ public final class ClientSmoke implements ClientModInitializer {
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_K, true);
                 replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_T, true);
                 // The path, source and speed controls must respond to actual pointer events.
-                replay.click(116,16,0);
-                replay.release(116,16,0);
+                replay.click(116,16,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.release(116,16,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 if (rs.project.speed != 8f) throw new AssertionError("Speed slider failed");
-                replay.click(75,16,0);
-                replay.release(75,16,0);
+                replay.click(75,16,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.release(75,16,com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 int keyX = 173;
-                replay.click(keyX, 50, 0);
-                replay.release(keyX, 50, 0);
+                replay.click(keyX, 50, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.release(keyX, 50, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 if (rs.output <= 0 || rs.output >= rs.scene.duration || rs.ms != rs.output)
                     throw new AssertionError("Path did not seek");
                 long output = rs.output;
-                replay.click(126, 16, 0);
-                replay.release(126, 16, 0);
+                replay.click(126, 16, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.release(126, 16, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 if (rs.ms != 0 || rs.output != output) throw new AssertionError("Timelines linked unexpectedly");
-                replay.click(99, 51, 0);
-                replay.drag(keyX, 51, 0, keyX-99, 0);
-                replay.release(keyX, 51, 0);
+                replay.click(99, 51, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.drag(keyX, 51, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, keyX-99, 0);
+                replay.release(keyX, 51, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 if (rs.project.keys.getFirst().ms() != output) throw new AssertionError("Camera key drag failed");
-                replay.click(99, 44, 0);
-                replay.release(99, 44, 0);
+                replay.click(99, 44, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                replay.release(99, 44, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 press(mc, "Инструменты");
             }
             case 10 -> {

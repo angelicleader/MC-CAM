@@ -25,7 +25,7 @@ final class WorldSampler {
     private static final int MAX_ENTITIES = 256;
 
     private final ClientLevel level;
-    private final Writer sink;
+    private final AsyncWriter sink;
     private final int maxRadius; // <= 0 means ALL loaded chunks
     private final boolean recordEntities;
     private final Map<BlockState, Character> palette = new IdentityHashMap<>();
@@ -36,7 +36,6 @@ final class WorldSampler {
     private final Set<Long> pendingSet = new LinkedHashSet<>();
     private final List<LevelChunk> sweepBuffer = new ArrayList<>();
     private final Map<String, String> skins = new HashMap<>();
-    private int sweepCursor;
     private long lastSkin = -2000;
     private long lastWorldState = -2000;
     private long lastDayTime = Long.MIN_VALUE;
@@ -44,14 +43,14 @@ final class WorldSampler {
     private int lastEntityTick = -10;
     private int tickCounter;
 
-    WorldSampler(ClientLevel level, Writer sink, int radius, boolean recordEntities) {
+    WorldSampler(ClientLevel level, AsyncWriter sink, int radius, boolean recordEntities) {
         this.level = level;
         this.sink = sink;
         this.maxRadius = radius;
         this.recordEntities = recordEntities;
         biomePalette.put("minecraft:plains", (char) 0);
         try {
-            sink.biomePalette("minecraft:plains");
+            sink.submit(w -> w.biomePalette("minecraft:plains"));
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
@@ -64,7 +63,8 @@ final class WorldSampler {
         if (palette.size() >= 65535) throw new IOException("Слишком много уникальных состояний блоков");
         char value = (char) (palette.size() + 1);
         palette.put(state, value);
-        sink.palette(state.toString());
+        String name = state.toString();
+        sink.submit(w -> w.palette(name));
         return value;
     }
 
@@ -75,7 +75,7 @@ final class WorldSampler {
         if (biomePalette.size() >= 65535) return 0;
         char value = (char) biomePalette.size();
         biomePalette.put(biomeId, value);
-        sink.biomePalette(biomeId);
+        sink.submit(w -> w.biomePalette(biomeId));
         return value;
     }
 
@@ -94,13 +94,15 @@ final class WorldSampler {
         pendingSet.add(chunkKey(cx, cz));
     }
 
-    /** Capture a chunk immediately before it unloads so nothing disappears during fast travel. */
+    /** Capture an unseen chunk immediately before it unloads so nothing disappears during fast travel. */
     void onUnload(long ms, LevelChunk chunk, BlockPos center) throws IOException {
         if (chunk == null || chunk.getLevel() != level) return;
         ChunkPos cp = chunk.getPos();
+        long key = chunkKey(Platform.chunkX(cp), Platform.chunkZ(cp));
+        pendingSet.remove(key);
+        if (seenChunks.contains(key)) return;
         if (!inRadius(Platform.chunkX(cp), Platform.chunkZ(cp), center)) return;
         captureChunk(ms, chunk, null, null);
-        pendingSet.remove(chunkKey(Platform.chunkX(cp), Platform.chunkZ(cp)));
     }
 
     /** Immediately capture single block changes, ensuring the chunk base snapshot exists first. */
@@ -110,18 +112,19 @@ final class WorldSampler {
         if (!seenChunks.contains(key)) {
             captureChunk(ms, chunk, pos, before);
         }
-        sink.change(ms, new Cell(pos.getX(), pos.getY(), pos.getZ()), encode(after));
-        BlockEntity be = chunk.getBlockEntity(pos);
         Cell cell = new Cell(pos.getX(), pos.getY(), pos.getZ());
+        char encoded = encode(after);
+        sink.submit(w -> w.change(ms, cell, encoded));
+        BlockEntity be = chunk.getBlockEntity(pos);
         if (be != null) {
             byte[] nbt = Assets.blockEntityTag(level, be);
             if (nbt != null) {
                 int h = Arrays.hashCode(nbt);
                 Integer prev = beHashes.put(cell, h);
-                if (prev == null || prev != h) sink.blockEntity(ms, cell, nbt);
+                if (prev == null || prev != h) sink.submit(w -> w.blockEntity(ms, cell, nbt));
             }
         } else if (beHashes.remove(cell) != null) {
-            sink.blockEntity(ms, cell, null);
+            sink.submit(w -> w.blockEntity(ms, cell, null));
         }
     }
 
@@ -130,57 +133,32 @@ final class WorldSampler {
         Platform.forEachLoadedChunk(level, c -> {
             if (inRadius(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos()), center)) sweepBuffer.add(c);
         });
+        int pcx = center.getX() >> 4, pcz = center.getZ() >> 4;
         sweepBuffer.sort(Comparator.comparingInt(c -> {
-            int dx = Platform.chunkX(c.getPos()) - (center.getX() >> 4);
-            int dz = Platform.chunkZ(c.getPos()) - (center.getZ() >> 4);
+            int dx = Platform.chunkX(c.getPos()) - pcx;
+            int dz = Platform.chunkZ(c.getPos()) - pcz;
             return dx * dx + dz * dz;
         }));
-        long deadline = System.nanoTime() + 18_000_000L;
-        for (LevelChunk c : sweepBuffer) {
-            captureChunk(ms, c, null, null);
-            if (System.nanoTime() >= deadline) {
-                pendingSet.add(chunkKey(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos())));
-            }
-        }
-        // Queue remaining chunks that exceeded the first-tick budget.
-        for (LevelChunk c : sweepBuffer) {
+        for (int i = 0; i < sweepBuffer.size(); i++) {
+            LevelChunk c = sweepBuffer.get(i);
             long k = chunkKey(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos()));
-            if (!seenChunks.contains(k)) pendingSet.add(k);
+            if (i == 0) captureChunk(ms, c, null, null);
+            else if (!seenChunks.contains(k)) pendingSet.add(k);
         }
         sweepBuffer.clear();
     }
 
     void scan(long ms, BlockPos center) throws IOException {
-        long deadline = System.nanoTime() + 5_000_000L;
-
-        // 1. Drain priority queue (newly loaded / reloaded chunks) first.
-        if (!pendingSet.isEmpty()) {
-            Iterator<Long> it = pendingSet.iterator();
-            while (it.hasNext() && System.nanoTime() < deadline) {
-                long packed = it.next();
-                it.remove();
-                int cx = (int) (packed >> 32), cz = (int) packed;
-                if (!inRadius(cx, cz, center)) continue;
-                LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
-                if (chunk != null) captureChunk(ms, chunk, null, null);
-            }
-        }
-
-        // 2. Continuously sweep all currently loaded chunks so no reload or edit is ever missed.
-        if (System.nanoTime() >= deadline) return;
-        if (sweepBuffer.isEmpty() || sweepCursor >= sweepBuffer.size()) {
-            sweepBuffer.clear();
-            Platform.forEachLoadedChunk(level, c -> {
-                if (inRadius(Platform.chunkX(c.getPos()), Platform.chunkZ(c.getPos()), center)) sweepBuffer.add(c);
-            });
-            sweepCursor = 0;
-        }
-        while (sweepCursor < sweepBuffer.size() && System.nanoTime() < deadline) {
-            LevelChunk chunk = sweepBuffer.get(sweepCursor++);
-            if (chunk == null || chunk.getLevel() != level) continue;
-            ChunkPos cp = chunk.getPos();
-            LevelChunk live = level.getChunkSource().getChunk(Platform.chunkX(cp), Platform.chunkZ(cp), ChunkStatus.FULL, false);
-            if (live == chunk) captureChunk(ms, chunk, null, null);
+        if (pendingSet.isEmpty()) return;
+        long deadline = System.nanoTime() + 1_000_000L;
+        Iterator<Long> it = pendingSet.iterator();
+        while (it.hasNext() && System.nanoTime() < deadline) {
+            long packed = it.next();
+            it.remove();
+            int cx = (int) (packed >> 32), cz = (int) packed;
+            if (!inRadius(cx, cz, center)) continue;
+            LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
+            if (chunk != null) captureChunk(ms, chunk, null, null);
         }
     }
 
@@ -203,7 +181,8 @@ final class WorldSampler {
             if (empty) {
                 if (prevHash != null && prevHash != 0L) {
                     sectionHashes.put(secKey, 0L);
-                    sink.section(ms, secKey, new char[4096]);
+                    char[] air = new char[4096];
+                    sink.submit(w -> w.section(ms, secKey, air));
                 } else if (prevHash == null) {
                     sectionHashes.put(secKey, 0L);
                 }
@@ -215,29 +194,24 @@ final class WorldSampler {
             int ox = hasOverride ? (overridePos.getX() & 15) : -1;
             int oy = hasOverride ? (overridePos.getY() & 15) : -1;
             int oz = hasOverride ? (overridePos.getZ() & 15) : -1;
+            char[] data = new char[4096];
             for (int y = 0; y < 16; y++) {
+                int yBase = y << 8;
                 for (int z = 0; z < 16; z++) {
+                    int zBase = yBase | (z << 4);
                     for (int x = 0; x < 16; x++) {
                         BlockState st = (hasOverride && x == ox && y == oy && z == oz)
                                 ? overrideState : section.getBlockState(x, y, z);
                         hash ^= System.identityHashCode(st);
                         hash *= 1099511628211L;
+                        data[zBase | x] = encode(st);
                     }
                 }
             }
             if (prevHash != null && prevHash == hash) continue;
             sectionHashes.put(secKey, hash);
+            sink.submit(w -> w.section(ms, secKey, data));
 
-            char[] data = new char[4096];
-            for (int i = 0; i < 4096; i++) {
-                int x = i & 15, z = (i >> 4) & 15, y = i >> 8;
-                BlockState st = (hasOverride && x == ox && y == oy && z == oz)
-                        ? overrideState : section.getBlockState(x, y, z);
-                data[i] = encode(st);
-            }
-            sink.section(ms, secKey, data);
-
-            // Biomes (4x4x4 quart grid per section).
             char[] biomes = new char[64];
             for (int qy = 0; qy < 4; qy++) {
                 for (int qz = 0; qz < 4; qz++) {
@@ -247,22 +221,20 @@ final class WorldSampler {
                     }
                 }
             }
-            sink.sectionBiomes(secKey, biomes);
+            sink.submit(w -> w.sectionBiomes(secKey, biomes));
 
-            // Section lighting (sky & block nibbles).
             SectionPos sp = SectionPos.of(cx, sy, cz);
             DataLayer skyLayer = skyListener.getDataLayerData(sp);
             DataLayer blkLayer = blkListener.getDataLayerData(sp);
-            byte[] skyBytes = (skyLayer != null && !skyLayer.isEmpty()) ? skyLayer.getData() : null;
-            byte[] blkBytes = (blkLayer != null && !blkLayer.isEmpty()) ? blkLayer.getData() : null;
+            byte[] skyBytes = (skyLayer != null && !skyLayer.isEmpty() && skyLayer.getData().length == 2048)
+                    ? skyLayer.getData().clone() : null;
+            byte[] blkBytes = (blkLayer != null && !blkLayer.isEmpty() && blkLayer.getData().length == 2048)
+                    ? blkLayer.getData().clone() : null;
             if (skyBytes != null || blkBytes != null) {
-                sink.sectionLight(secKey,
-                        skyBytes != null && skyBytes.length == 2048 ? skyBytes : null,
-                        blkBytes != null && blkBytes.length == 2048 ? blkBytes : null);
+                sink.submit(w -> w.sectionLight(secKey, skyBytes, blkBytes));
             }
         }
 
-        // Capture block entities (chests, signs, banners, beds, skulls, shulkers, etc.).
         for (var entry : chunk.getBlockEntities().entrySet()) {
             BlockPos bp = entry.getKey();
             BlockEntity be = entry.getValue();
@@ -272,7 +244,7 @@ final class WorldSampler {
             Cell cell = new Cell(bp.getX(), bp.getY(), bp.getZ());
             int h = Arrays.hashCode(nbt);
             Integer prev = beHashes.put(cell, h);
-            if (prev == null || prev != h) sink.blockEntity(ms, cell, nbt);
+            if (prev == null || prev != h) sink.submit(w -> w.blockEntity(ms, cell, nbt));
         }
     }
 
@@ -283,7 +255,7 @@ final class WorldSampler {
             if (id != null && !id.toString().equals(skins.get(name))) {
                 Skin skin = Assets.readSkin(p, id);
                 if (skin != null) {
-                    sink.skin(name, skin);
+                    sink.submit(w -> w.skin(name, skin));
                     skins.put(name, id.toString());
                 }
             }
@@ -320,7 +292,7 @@ final class WorldSampler {
         float thunder = level.getThunderLevel(1f);
         if (ms - lastWorldState >= 1000 || Math.abs(dt - lastDayTime) > 25
                 || Math.abs(rain - lastRain) > 0.02f || Math.abs(thunder - lastThunder) > 0.02f) {
-            sink.worldState(ms, dt, rain, thunder);
+            sink.submit(w -> w.worldState(ms, dt, rain, thunder));
             lastWorldState = ms;
             lastDayTime = dt;
             lastRain = rain;
@@ -334,10 +306,9 @@ final class WorldSampler {
             if (player != local) list.add(actor(player, ms));
         }
         if (ms - lastSkin >= 2000) lastSkin = ms;
-        sink.frame(ms, list);
+        sink.submit(w -> w.frame(ms, list));
 
-        // Optionally record nearby non-player entities (mobs, animals, items, boats, etc.).
-        if (recordEntities && tickCounter - lastEntityTick >= 2) {
+        if (recordEntities && tickCounter - lastEntityTick >= 4) {
             lastEntityTick = tickCounter;
             List<EntityData> entities = new ArrayList<>();
             double lx = local.getX(), ly = local.getY(), lz = local.getZ();
@@ -360,7 +331,7 @@ final class WorldSampler {
                         e.getX(), e.getY(), e.getZ(),
                         e.getYRot(), e.getXRot(), head, flags, hurt));
             }
-            sink.entityFrame(ms, entities);
+            sink.submit(w -> w.entityFrame(ms, entities));
         }
     }
 }

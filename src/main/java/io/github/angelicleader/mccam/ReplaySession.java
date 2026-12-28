@@ -430,12 +430,15 @@ public final class ReplaySession implements AutoCloseable {
                 int cx = (int) (packed >> 32), cz = (int) packed;
                 if (Math.abs(cx - camCx) > viewDistance || Math.abs(cz - camCz) > viewDistance) continue;
                 if (installedChunks.contains(packed)) continue;
-                if (Platform.installChunk(mc, level, cx, cz, scene, blockPalette, biomePalette, modStates)) {
+                if (Platform.installChunk(mc, level, listener, cx, cz, scene, blockPalette, biomePalette, modStates)) {
                     installedChunks.add(packed);
                     loadedAny = true;
                 }
             }
-            if (loadedAny) level.getChunkSource().getLightEngine().runLightUpdates();
+            if (loadedAny) {
+                level.getChunkSource().getLightEngine().runLightUpdates();
+                Platform.invalidateOcclusion(mc);
+            }
         }
     }
 

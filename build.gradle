@@ -22,6 +22,9 @@ dependencies {
     if (remap) mappings loom.officialMojangMappings()
     def mods = remap ? 'modImplementation' : 'implementation'
     add(mods, "net.fabricmc:fabric-loader:${loader_version}")
+    if (project.hasProperty("smoke") && file("build/sodium.jar").isFile() && minecraft_version == "1.21.11") {
+        modRuntimeOnly files("build/sodium.jar")
+    }
     add(mods, "net.fabricmc.fabric-api:fabric-api:${target[0]}")
     testImplementation platform('org.junit:junit-bom:5.12.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
