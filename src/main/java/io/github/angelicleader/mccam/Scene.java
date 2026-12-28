@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Append-only replay capture (v4, with backwards-compatible v1–v3 reading). */
+/** Append-only replay capture (v5, with backwards-compatible v1–v4 reading). */
 public final class Scene {
     static final int MAGIC_V1 = 0x4d434301;
     static final int MAGIC_V2 = 0x4d434302;
@@ -19,6 +19,7 @@ public final class Scene {
     final NavigableMap<Long,List<String>> messages=new TreeMap<>();
     SourceMedia media;
     boolean oldMix;
+    final List<String> packRefs=new ArrayList<>();
     final Map<String,StackData> stacks = new HashMap<>();
     final Map<String,NavigableMap<Long,String>> labels = new HashMap<>();
     final NavigableMap<Long,Hud> hud = new TreeMap<>();
@@ -217,6 +218,11 @@ public final class Scene {
             out.writeUTF(dimension == null ? "minecraft:overworld" : dimension);
             out.writeInt(minY);
             out.writeInt(height);
+        }
+
+        void pack(String ref) throws IOException {
+            out.writeByte(19);
+            out.writeUTF(ref);
         }
 
         void sidebar(long ms,List<String> lines) throws IOException {
@@ -844,6 +850,11 @@ public final class Scene {
                     String json=in.readUTF();
                     messages.computeIfAbsent(ms,k->new ArrayList<>()).add(json);
                     budget-=240+2L*json.length();
+                }
+                case 19 -> {
+                    String ref=in.readUTF();
+                    if(!v5 || ref.length()>80 || packRefs.size()>=32)throw new IOException("Invalid resource pack reference");
+                    packRefs.add(ref);
                 }
                 default -> throw new IOException("Неизвестный тип записи");
             }

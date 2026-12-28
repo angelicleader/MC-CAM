@@ -582,6 +582,7 @@ public final class ReplaySession implements AutoCloseable {
         if(!ItemStack.matches(entity.getItemBySlot(slot),next)) entity.setItemSlot(slot,next.copy());
     }
 
+    final ReplayPacks packs=new ReplayPacks();
     private int armorPoints;
 
     static int armorPoints() { return current==null ? 0 : current.armorPoints; }
@@ -799,6 +800,7 @@ public final class ReplaySession implements AutoCloseable {
         Platform.hidden(mc, savedHideGui);
         mc.options.setCameraType(savedPerspective);
         mc.options.fov().set(savedFov);
+        packs.unmount(mc);
         if (mc.level == level) Platform.clearLevel(mc);
     }
 }

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import java.nio.file.Path;
+import org.lwjgl.glfw.GLFW;
 import java.util.*;
 import static com.mojang.blaze3d.platform.InputConstants.*;
 import static io.github.angelicleader.mccam.Project.*;
@@ -25,6 +26,34 @@ final class ReplayScreen extends Panel {
     private final List<Button> blockRows = new ArrayList<>();
 
     private boolean playing, scrubbing, hideUi, pressed, dragged;
+    private int lookButton=-1, cursorMode;
+    private double pressX,pressY;
+
+    // GLFW supplies unbounded virtual coordinates while disabled and restores the cursor on release.
+    private void beginLook(double x,double y,int button) {
+        long window=Platform.window(minecraft);
+        pressX=x; pressY=y;
+        cursorMode=GLFW.glfwGetInputMode(window,GLFW.GLFW_CURSOR);
+        lookButton=button;
+        pressed=true;
+        dragged=false;
+        GLFW.glfwSetInputMode(window,GLFW.GLFW_CURSOR,GLFW.GLFW_CURSOR_DISABLED);
+    }
+
+    private void endLook() {
+        if(!pressed)return;
+        pressed=false;
+        lookButton=-1;
+        GLFW.glfwSetInputMode(Platform.window(minecraft),GLFW.GLFW_CURSOR,cursorMode);
+    }
+
+    @Override public void tick() {
+        super.tick();
+        if(pressed && GLFW.glfwGetWindowAttrib(Platform.window(minecraft),GLFW.GLFW_FOCUSED)==0) {
+            endLook();
+            held.clear();
+        }
+    }
     private int popup = -1; // -1 closed, 0 players, 1 markers, 2 blocks, 3 view
     private int selected, mark, blockPage;
     private int popX, popY, popW, popH;
@@ -46,6 +75,7 @@ final class ReplayScreen extends Panel {
     private SourceMedia.Picture uploaded;
 
     private void original(boolean enabled) {
+        endLook();
         if(enabled && scene.media==null) {note("В папке записи нет Video.mkv");return;}
         stop();
         p.original=enabled;
@@ -90,7 +120,7 @@ final class ReplayScreen extends Panel {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    private void note(String s) {
+    void note(String s) {
         notice = s;
         noticeUntil = System.nanoTime() + 3_000_000_000L;
     }
@@ -284,6 +314,7 @@ final class ReplayScreen extends Panel {
     }
 
     @Override protected void init() {
+        endLook();
         clock=System.nanoTime();
         field=null;
         blockRows.clear();
@@ -499,6 +530,7 @@ final class ReplayScreen extends Panel {
     }
 
     @Override boolean key(int code, boolean press) {
+        if(pressed && press && code==KEY_ESCAPE){endLook();return true;}
         if (exporting()) {
             if (press && code == KEY_ESCAPE) {
                 export.cancel();
@@ -547,6 +579,7 @@ final class ReplayScreen extends Panel {
     private int down(int code) { return held.contains(code) ? 1 : 0; }
 
     @Override boolean click(double x, double y, int b) {
+        if(pressed)return true;
         if (exporting()) return true;
         if (field != null && !field.isMouseOver(x, y)) field.setFocused(false);
         if(dialog) return false;
@@ -575,8 +608,7 @@ final class ReplayScreen extends Panel {
             scrubTo(x);return true;
         }
         if (p.original || (!hideUi && y>=height-24 && x>=width-60) || insideDock(x,y) || insidePopup(x,y) || insideToolbar(x,y)) return false;
-        pressed = true;
-        dragged = false;
+        beginLook(x,y,b);
         return true;
     }
 
@@ -587,6 +619,7 @@ final class ReplayScreen extends Panel {
             return true;
         }
         if (!pressed) return false;
+        if(b!=lookButton || (dx==0 && dy==0))return true;
         dragged = true;
         session.moveFreecam(0, 0, 0, dx * 0.25, dy * 0.25);
         session.applyAt(session.ms, false);
@@ -614,7 +647,9 @@ final class ReplayScreen extends Panel {
             return true;
         }
         if (!pressed) return false;
-        pressed = false;
+        if(b!=lookButton)return true;
+        endLook();
+        x=pressX; y=pressY;
         if (dragged || insideDock(x, y) || insidePopup(x, y) || insideToolbar(x, y)) return true;
         if (!hideUi && popup == 1) {
             var hit = session.pickAtScreen(x, y, width, height);
@@ -849,6 +884,7 @@ final class ReplayScreen extends Panel {
     }
 
     @Override public void removed() {
+        endLook();
         if (audio != null) { audio.close(); audio = null; }
         if (export != null && !export.done) {
             export.cancel();
@@ -859,6 +895,7 @@ final class ReplayScreen extends Panel {
     }
 
     @Override public void onClose() {
+        if(pressed){endLook();return;}
         if(dialog) {showRender(false);return;}
         if(hideUi) {hideUi=false;rebuildWidgets();return;}
         if(popup>=0) {popup=-1;rebuildWidgets();return;}

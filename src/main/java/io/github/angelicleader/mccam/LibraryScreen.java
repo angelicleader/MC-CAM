@@ -22,6 +22,8 @@ final class LibraryScreen extends Panel {
     private int imagePage=-1;
     private String status;
     private boolean loading;
+    private int packMode;
+    private static final String[] PACK_MODES={"Авто", "Из кэша", "Выкл."};
 
 
     LibraryScreen(net.minecraft.client.gui.screens.Screen parent) {
@@ -131,6 +133,7 @@ final class LibraryScreen extends Panel {
     @Override boolean release(double x,double y,int b) {scrolling=false;return false;}
     @Override boolean key(int key,boolean press) {
         if(!press||loading||files.isEmpty())return false;
+        if(key==com.mojang.blaze3d.platform.InputConstants.KEY_R){packMode=(packMode+1)%PACK_MODES.length;return true;}
         if(key==com.mojang.blaze3d.platform.InputConstants.KEY_RETURN){load(files.get(selected));return true;}
         if(key==com.mojang.blaze3d.platform.InputConstants.KEY_UP) selected=Math.max(0,selected-1);
         else if(key==com.mojang.blaze3d.platform.InputConstants.KEY_DOWN) selected=Math.min(files.size()-1,selected+1);
@@ -145,6 +148,8 @@ final class LibraryScreen extends Panel {
         CompletableFuture.supplyAsync(()->{
             try {
                 Scene data=Scene.read(path);
+                if(packMode!=0) data.packRefs.clear();
+                if(packMode==1)data.packRefs.addAll(ReplayPacks.previous(path));
                 Path video=path.resolveSibling("Video.mkv");
                 if(Files.isRegularFile(video)) {
                     try {data.media=new SourceMedia(video);}
@@ -159,7 +164,11 @@ final class LibraryScreen extends Panel {
             try {
                 if(error!=null) throw new IOException(error);
                 status="Видео / MC-CAM";
-                Platform.open(minecraft,new ReplayScreen(ReplaySession.open(minecraft,path,scene,Project.load(path,scene))));
+                var session=ReplaySession.open(minecraft,path,scene,Project.load(path,scene));
+                var screen=new ReplayScreen(session);
+                Platform.open(minecraft,screen);
+                if(!session.packs.mount(minecraft,scene.packRefs) || (packMode==1 && scene.packRefs.isEmpty()))
+                    screen.note("Ресурспак не найден в кэше");
             } catch(Exception e) {
                 status="Ошибка чтения проекта";
                 McCam.LOG.error(status,e);
@@ -177,7 +186,7 @@ final class LibraryScreen extends Panel {
         background();
         fill(0,26,width,height-80,0xbf060606);
         line(0,25,width,0xff121212);line(0,height-54,width,0xff111111);
-        center("Просмотр записей",9,PAPER);
+        center(fit("Повторы    R · Ресурспак: "+PACK_MODES[packMode],width-8),9,PAPER);
         if(minecraft.level!=null && !files.isEmpty() && !loading)
             center(fit("Загрузка повтора закроет текущий мир",width-12),height-64,MUTED);
         if(files.isEmpty()||loading) center(status,height/2-12,loading?ACCENT:PAPER);

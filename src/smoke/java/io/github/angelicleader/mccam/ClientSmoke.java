@@ -20,6 +20,33 @@ import java.util.Arrays;
 /** Included only in the separate -Psmoke launch, after building the release jar. */
 public final class ClientSmoke implements ClientModInitializer {
     private int phase, ticks, editorTicks;
+    private static final java.util.UUID PACK_ID=java.util.UUID.fromString("6f90bffc-e453-486c-a1da-0678020448f6");
+    private boolean sentPack;
+    private static boolean packLoaded(Minecraft mc) {
+        return mc.getResourceManager().getResource(Assets.id("mccam:fixture.txt")).isPresent();
+    }
+
+    private static void installPack(Minecraft mc) throws Exception {
+        var root=net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("downloads").resolve(PACK_ID.toString());
+        var file=Files.createDirectories(root).resolve("1234567890abcdef1234567890abcdef12345678");
+        try(var zip=new java.util.zip.ZipOutputStream(Files.newOutputStream(file))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("pack.mcmeta"));
+            zip.write("""
+                {"pack":{"pack_format":46,"min_format":46,"max_format":99,"supported_formats":[46,99],"description":"MC-CAM CI"}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("assets/mccam/fixture.txt"));
+            zip.write(1);
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("assets/minecraft/items/totem_of_undying.json"));
+            zip.write("""
+                {"model":{"type":"minecraft:model","model":"minecraft:item/emerald"}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        mc.getDownloadedPackSource().configureForLocalWorld();
+        mc.getDownloadedPackSource().pushLocalPack(PACK_ID,file);
+    }
 
     @Override public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -63,6 +90,8 @@ public final class ClientSmoke implements ClientModInitializer {
             }
             case 1 -> {
                 if (mc.player == null || Platform.screen(mc) != null) return;
+                if(!sentPack){installPack(mc);sentPack=true;return;}
+                if(!packLoaded(mc))return;
                 KeyMapping.click(mc.options.keySocialInteractions.getDefaultKey());
                 next();
             }
@@ -135,6 +164,8 @@ public final class ClientSmoke implements ClientModInitializer {
                     throw new IllegalStateException("Could not open replay: "+Platform.screen(mc));
                 if (!(Platform.screen(mc) instanceof ReplayScreen replay))return;
                 var rs=replay.session();
+                if(rs.scene.packRefs.size()!=1)throw new AssertionError("Server resource pack not recorded");
+                if(!packLoaded(mc))return;
                 editorTicks++;
                 if(editorTicks==40) {
                     var data=rs.scene;
@@ -152,6 +183,15 @@ public final class ClientSmoke implements ClientModInitializer {
                 }
                 if(editorTicks==47) {
                     snapshot(mc,"equipment");
+                    long win=Platform.window(mc);
+                    int mode=org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR);
+                    float startYaw=rs.yaw;
+                    if(!replay.click(155,99,0) || org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR)!=org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED)
+                        throw new AssertionError("Cursor not captured");
+                    replay.drag(4155,99,0,4000,0);
+                    replay.release(4155,99,0);
+                    if(Math.abs(rs.yaw-startYaw)<720 || org.lwjgl.glfw.GLFW.glfwGetInputMode(win,org.lwjgl.glfw.GLFW.GLFW_CURSOR)!=mode)
+                        throw new AssertionError("Unbounded camera drag or cursor restoration failed");
                     replay.key(com.mojang.blaze3d.platform.InputConstants.KEY_F,true);
                 }
                 if(editorTicks==58) {
@@ -246,6 +286,7 @@ public final class ClientSmoke implements ClientModInitializer {
             case 17 -> {
                 if (!(Platform.screen(mc) instanceof ReplayScreen) || ticks < 15) return;
                 var rs = ((ReplayScreen)Platform.screen(mc)).session();
+                if(!packLoaded(mc))return;
                 if (rs.project.keys.size()!=1 || rs.project.anchors.size()!=1 || rs.project.silhouettes.isEmpty())
                     throw new AssertionError("Lost edits after reopen");
                 press(mc,"Видео · V");

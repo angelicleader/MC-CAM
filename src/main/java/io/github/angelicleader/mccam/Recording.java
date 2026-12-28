@@ -72,6 +72,7 @@ final class Recording {
         }
         int radius = new int[]{2, 4, 8, 0}[RADIUS.value]; // 0 = all loaded chunks
         sampler = new WorldSampler(world, stream, radius, ENTITIES.value == 0);
+        for(String ref:ReplayPacks.active(mc))stream.submit(w->{w.pack(ref);ReplayPacks.retain(ref);});
     }
 
     void apply() {
